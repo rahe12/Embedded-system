@@ -1,0 +1,1801 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Embedded Solar Water Heater & Thermal Mixing Digital Twin</title>
+    <!-- Tailwind CSS via CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono for Embedded HMI Display -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0b1120;
+            color: #f8fafc;
+            overflow-x: hidden;
+        }
+        .font-mono-tech {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* Custom SVG Pipe Flow Animations */
+        @keyframes flowDown {
+            0% { stroke-dashoffset: 36; }
+            100% { stroke-dashoffset: 0; }
+        }
+        @keyframes flowLeft {
+            0% { stroke-dashoffset: 36; }
+            100% { stroke-dashoffset: 0; }
+        }
+        @keyframes spinImpeller {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        @keyframes showerDrop {
+            0% { transform: translateY(0px); opacity: 0.9; }
+            85% { opacity: 0.8; }
+            100% { transform: translateY(42px); opacity: 0; }
+        }
+        @keyframes sunPulse {
+            0%, 100% { transform: scale(1); opacity: 0.9; }
+            50% { transform: scale(1.08); opacity: 1; }
+        }
+        .pipe-flow-active {
+            stroke-dasharray: 8 10;
+            animation: flowDown 0.65s linear infinite;
+        }
+        .impeller-spinning {
+            transform-box: fill-box;
+            transform-origin: center;
+            animation: spinImpeller 0.45s linear infinite;
+        }
+        .sun-glow {
+            transform-box: fill-box;
+            transform-origin: center;
+            animation: sunPulse 3s ease-in-out infinite;
+        }
+        .shower-stream {
+            animation: showerDrop 0.6s linear infinite;
+        }
+        /* LCD Screen Glow */
+        .oled-screen {
+            background: radial-gradient(circle at top left, #0f2922 0%, #051310 100%);
+            box-shadow: inset 0 0 24px rgba(16, 185, 129, 0.15), 0 4px 20px rgba(0, 0, 0, 0.5);
+            border: 1px solid rgba(16, 185, 129, 0.35);
+        }
+        /* Tactile Keypad Buttons */
+        .keypad-btn {
+            transition: all 0.08s ease;
+            box-shadow: 0 3px 0 #1e293b;
+        }
+        .keypad-btn:active {
+            transform: translateY(2px);
+            box-shadow: 0 1px 0 #1e293b;
+        }
+        /* Custom Range Slider */
+        input[type="range"] {
+            accent-color: #f59e0b;
+        }
+        /* Scrollbar styling for serial log */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 3px;
+        }
+    
+        .hidden { display: none !important; }
+        .role-tab { transition: all .15s ease; }
+        .role-tab.active { border-color: rgba(34,211,238,.55); background: rgba(34,211,238,.10); color: #a5f3fc; }
+</style>
+</head>
+<body class="min-h-screen flex flex-col justify-between selection:bg-amber-500/30 selection:text-amber-200">
+
+
+    <nav class="rolebar max-w-7xl w-full mx-auto px-4 pt-4 flex flex-wrap items-center justify-between gap-3" aria-label="Dashboard selector">
+      <div>
+        <div class="text-[10px] uppercase tracking-[.22em] text-slate-500 font-mono-tech">Solar water heater digital twin</div>
+        <div class="text-sm font-semibold text-slate-100">Choose your workspace</div>
+      </div>
+      <div class="flex gap-2">
+        <button id="role-monitor-btn" onclick="switchDashboard('monitor')" class="role-tab active px-4 py-2 rounded-xl text-xs font-semibold border border-cyan-400/50 bg-cyan-400/10 text-cyan-200">Monitor</button>
+        <button id="role-home-btn" onclick="switchDashboard('home')" class="role-tab px-4 py-2 rounded-xl text-xs font-semibold border border-slate-700 bg-slate-900 text-slate-300">Home user</button>
+      </div>
+    </nav>
+    <section id="home-view" class="hidden max-w-7xl w-full mx-auto px-4 py-5 flex-grow">
+      <div class="grid grid-cols-1 lg:grid-cols-5 gap-5">
+        <div class="lg:col-span-3 space-y-4">
+          <div class="rounded-3xl border border-slate-800 bg-slate-900/90 p-5 sm:p-7 shadow-2xl">
+            <div class="flex items-center justify-between gap-3 mb-5">
+              <div>
+                <p class="text-[10px] uppercase tracking-[.22em] text-emerald-300 font-mono-tech">Home water control</p>
+                <h1 class="text-2xl sm:text-3xl font-bold mt-1">Hot water request</h1>
+                <p class="text-sm text-slate-400 mt-1">Set your preferred temperature and the amount of water you need.</p>
+              </div>
+              <div class="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-300 text-2xl">⌂</div>
+            </div>
+            <div class="oled-screen rounded-2xl p-4 sm:p-5 mb-5">
+              <div class="flex items-center justify-between text-[10px] uppercase tracking-widest text-emerald-300/70 font-mono-tech">
+                <span>Home controller</span><span id="home-clock-state">STANDBY</span>
+              </div>
+              <div class="grid grid-cols-2 gap-4 mt-4">
+                <div><div class="text-[10px] text-emerald-200/60 uppercase">Requested temperature</div><div id="home-temp-display" class="font-mono-tech text-4xl sm:text-5xl text-emerald-200 mt-1">38°C</div></div>
+                <div><div class="text-[10px] text-emerald-200/60 uppercase">Requested volume</div><div id="home-volume-display" class="font-mono-tech text-4xl sm:text-5xl text-emerald-200 mt-1">45L</div></div>
+              </div>
+              <div class="border-t border-emerald-500/20 mt-4 pt-3 flex items-center justify-between gap-2 text-xs">
+                <span class="text-emerald-100/60">Current mixed-water temperature</span>
+                <strong id="home-current-temp" class="font-mono-tech text-emerald-200">22.0°C</strong>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3 mb-4">
+              <button id="home-edit-temp" onclick="homeSelectTarget('temperature')" class="rounded-xl border border-emerald-400/50 bg-emerald-400/10 p-3 text-left">
+                <span class="block text-[10px] uppercase text-emerald-200/70">Setting 1</span><strong class="text-sm">Temperature</strong><span class="block text-xs text-slate-400 mt-1">25–50°C safety range</span>
+              </button>
+              <button id="home-edit-volume" onclick="homeSelectTarget('volume')" class="rounded-xl border border-slate-700 bg-slate-950 p-3 text-left">
+                <span class="block text-[10px] uppercase text-slate-500">Setting 2</span><strong class="text-sm">Water volume</strong><span class="block text-xs text-slate-400 mt-1">5–80 litres</span>
+              </button>
+            </div>
+            <div class="rounded-2xl bg-slate-950 border border-slate-800 p-3">
+              <div class="flex items-center justify-between mb-3"><span class="text-xs font-semibold text-slate-300">Numeric keypad</span><span id="home-keypad-target" class="text-[10px] uppercase font-mono-tech text-emerald-300">EDITING TEMPERATURE</span></div>
+              <div class="grid grid-cols-3 gap-2">
+                <button class="home-key keypad-btn rounded-xl bg-slate-800 border border-slate-700 py-3 text-lg font-mono-tech" onclick="homePressKey('1')">1</button>
+                <button class="home-key keypad-btn rounded-xl bg-slate-800 border border-slate-700 py-3 text-lg font-mono-tech" onclick="homePressKey('2')">2</button>
+                <button class="home-key keypad-btn rounded-xl bg-slate-800 border border-slate-700 py-3 text-lg font-mono-tech" onclick="homePressKey('3')">3</button>
+                <button class="home-key keypad-btn rounded-xl bg-slate-800 border border-slate-700 py-3 text-lg font-mono-tech" onclick="homePressKey('4')">4</button>
+                <button class="home-key keypad-btn rounded-xl bg-slate-800 border border-slate-700 py-3 text-lg font-mono-tech" onclick="homePressKey('5')">5</button>
+                <button class="home-key keypad-btn rounded-xl bg-slate-800 border border-slate-700 py-3 text-lg font-mono-tech" onclick="homePressKey('6')">6</button>
+                <button class="home-key keypad-btn rounded-xl bg-slate-800 border border-slate-700 py-3 text-lg font-mono-tech" onclick="homePressKey('7')">7</button>
+                <button class="home-key keypad-btn rounded-xl bg-slate-800 border border-slate-700 py-3 text-lg font-mono-tech" onclick="homePressKey('8')">8</button>
+                <button class="home-key keypad-btn rounded-xl bg-slate-800 border border-slate-700 py-3 text-lg font-mono-tech" onclick="homePressKey('9')">9</button>
+                <button class="home-key rounded-xl bg-slate-800 border border-slate-700 py-3 text-xs font-semibold text-rose-300" onclick="homePressKey('CLR')">CLEAR</button>
+                <button class="home-key keypad-btn rounded-xl bg-slate-800 border border-slate-700 py-3 text-lg font-mono-tech" onclick="homePressKey('0')">0</button>
+                <button class="home-key rounded-xl bg-slate-800 border border-slate-700 py-3 text-xs font-semibold text-amber-300" onclick="homePressKey('DEL')">DELETE</button>
+              </div>
+              <div class="grid grid-cols-2 gap-2 mt-3">
+                <button onclick="homePressKey('DEC')" class="rounded-xl border border-slate-700 bg-slate-900 py-3 text-sm">− DOWN</button>
+                <button onclick="homePressKey('INC')" class="rounded-xl border border-slate-700 bg-slate-900 py-3 text-sm">UP +</button>
+              </div>
+              <div class="grid grid-cols-2 gap-2 mt-3">
+                <button onclick="homeCancelRequest()" class="rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-200 py-3 text-sm font-semibold">CANCEL</button>
+                <button onclick="homeSubmitRequest()" class="rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 py-3 text-sm font-bold">ENTER / REQUEST</button>
+              </div>
+              <p class="text-[10px] text-slate-500 mt-3">Temperature is limited to 25–50°C to reduce scald risk. Volume is limited by the 80L mixing tank.</p>
+            </div>
+          </div>
+        </div>
+        <div class="lg:col-span-2 space-y-4">
+          <div class="rounded-3xl border border-slate-800 bg-slate-900/90 p-5">
+            <h2 class="font-semibold text-lg">System availability</h2>
+            <p class="text-xs text-slate-400 mt-1">Live information from the shared simulation.</p>
+            <div class="grid grid-cols-2 gap-3 mt-4">
+              <div class="rounded-xl bg-slate-950 p-3 border border-slate-800"><div class="text-[10px] text-slate-500 uppercase">Upper tank</div><div id="home-upper-temp" class="text-2xl font-mono-tech text-orange-300 mt-1">68.5°C</div><div id="home-upper-volume" class="text-xs text-slate-500">125L available</div></div>
+              <div class="rounded-xl bg-slate-950 p-3 border border-slate-800"><div class="text-[10px] text-slate-500 uppercase">Mixed tank</div><div id="home-lower-temp" class="text-2xl font-mono-tech text-cyan-300 mt-1">22.0°C</div><div id="home-lower-volume" class="text-xs text-slate-500">5L in tank</div></div>
+            </div>
+            <div class="rounded-xl bg-slate-950 border border-slate-800 p-3 mt-3">
+              <div class="flex justify-between text-xs"><span class="text-slate-400">Request status</span><strong id="home-request-status" class="text-amber-300">No request submitted</strong></div>
+              <p id="home-request-message" class="text-xs text-slate-500 mt-2">Enter your desired temperature and volume, then press ENTER.</p>
+            </div>
+            <div class="mt-4 flex items-center justify-between text-xs"><span class="text-slate-400">Controller state</span><strong id="home-fsm-state" class="font-mono-tech text-cyan-300">IDLE</strong></div>
+            <div class="mt-2 flex items-center justify-between text-xs"><span class="text-slate-400">Water delivery</span><strong id="home-delivery-state" class="font-mono-tech text-slate-300">NOT STARTED</strong></div>
+          </div>
+          <div class="rounded-3xl border border-slate-800 bg-slate-900/90 p-5">
+            <h2 class="font-semibold">How to use</h2>
+            <ol class="text-xs text-slate-400 space-y-2 mt-3 list-decimal pl-4">
+              <li>Select Temperature or Water volume.</li><li>Enter the value using the keypad.</li><li>Use UP/DOWN to adjust one unit.</li><li>Press ENTER / REQUEST.</li><li>Wait for the controller to prepare the requested water.</li>
+            </ol>
+            <div class="mt-4 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-200">Simulation notice: this is a browser-based model. The home request operates the simulation running in this same browser. Remote keypad commands from a separate device require the cloud command endpoint to be enabled.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div id="monitor-view">
+    <!-- Top Industrial Header Bar -->
+    <header class="bg-slate-900/90 border-b border-slate-800 px-4 py-3 sticky top-0 z-30 backdrop-blur-md">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center shadow-lg shadow-orange-500/20">
+                    <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">SOLAR-THERM MCU v2.4</h1>
+                        <span class="px-2 py-0.5 text-[10px] font-mono-tech font-semibold uppercase rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">BROWSER SIMULATION</span>
+                    </div>
+                    <p class="text-xs text-slate-400">Closed-Loop Solar Thermal Collector & On-Demand Mixing Digital Twin</p>
+                </div>
+            </div>
+
+            <!-- Global Quick Controls & Simulation Speed -->
+            <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+                <div class="flex items-center bg-slate-800/90 rounded-lg p-1 border border-slate-700">
+                    <span class="text-[11px] font-mono-tech text-slate-400 px-2">SIM SPEED:</span>
+                    <button onclick="setSimSpeed(1)" id="speed-1" class="px-2.5 py-1 text-xs font-mono-tech rounded-md bg-amber-500 text-slate-950 font-bold transition">1x</button>
+                    <button onclick="setSimSpeed(3)" id="speed-3" class="px-2.5 py-1 text-xs font-mono-tech rounded-md text-slate-300 hover:text-white transition">3x</button>
+                    <button onclick="setSimSpeed(8)" id="speed-8" class="px-2.5 py-1 text-xs font-mono-tech rounded-md text-slate-300 hover:text-white transition">8x</button>
+                </div>
+
+                <button onclick="refillUpperTank()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-amber-300 flex items-center gap-1.5 transition" title="Refill & Heat Upper Solar Tank">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                    <span>Recharge Solar Tank</span>
+                </button>
+
+                <button onclick="emergencyStop()" class="px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-xs font-semibold text-rose-300 flex items-center gap-1.5 transition">
+                    <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
+                    <span>E-STOP / RESET</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Cloud synchronization controls -->
+    <section id="cloud-sync-panel" class="max-w-7xl mx-auto w-full px-4 pt-4">
+        <div class="bg-slate-900/80 border border-slate-700 rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span id="cloud-status-dot" class="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
+                    <h2 class="text-sm font-semibold text-slate-100">Cloud synchronization</h2>
+                    <span id="cloud-role" class="text-[10px] font-mono-tech uppercase rounded-full px-2 py-0.5 border border-slate-600 text-slate-300">LOCAL MODE</span>
+                </div>
+                <p id="cloud-status-text" class="text-xs text-slate-400 mt-1">Running locally. Enable master mode to publish this simulation to Google Sheets.</p>
+                <p id="cloud-updated" class="text-[10px] text-slate-500 font-mono-tech mt-1">No cloud snapshot received yet.</p>
+            </div>
+            <div class="flex flex-wrap gap-2 shrink-0">
+                <button id="cloud-master-btn" onclick="enableCloudMaster()" class="px-3 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-xs font-semibold text-emerald-300">Connect this device as master</button>
+                <button id="cloud-release-btn" onclick="releaseCloudMaster()" class="hidden px-3 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-xs font-semibold text-rose-300">Release master</button>
+            </div>
+        </div>
+    </section>
+
+    <!-- Non-intrusive Toast Notification Banner -->
+    <div id="toast-banner" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 border border-amber-500/50 shadow-2xl flex items-center gap-2.5 text-xs sm:text-sm text-amber-200 transition-all">
+        <svg class="w-4 h-4 text-amber-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        <span id="toast-message">System initialized.</span>
+    </div>
+
+    <!-- Main Dashboard Grid -->
+    <main class="max-w-7xl w-full mx-auto px-4 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 flex-grow">
+
+        <!-- LEFT COLUMN: Interactive Digital Twin P&ID Schematic (7 Cols on LG) -->
+        <section class="lg:col-span-7 flex flex-col gap-4">
+            <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 shadow-xl flex flex-col justify-between relative overflow-hidden">
+                <!-- Top Card Header -->
+                <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800/80">
+                    <div>
+                        <h2 class="text-sm font-semibold text-slate-200 flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+                            Hydraulic & Thermal Process Schematic (P&ID)
+                        </h2>
+                        <p class="text-[11px] text-slate-400">Real-time mass & energy balance across Upper Solar Collector, V1/V2/V3 Valves & Lower Mixing Vessel</p>
+                    </div>
+                    <!-- Ready to Bath Indicator Badge -->
+                    <div id="ready-badge" class="px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs font-mono-tech text-slate-400 flex items-center gap-2 transition-all">
+                        <span id="ready-dot" class="w-2.5 h-2.5 rounded-full bg-slate-600"></span>
+                        <span id="ready-text">STANDBY</span>
+                    </div>
+                </div>
+
+                <!-- Interactive SVG Digital Twin Diagram -->
+                <div class="w-full my-2 flex items-center justify-center bg-slate-950/60 rounded-xl border border-slate-800/80 p-2 sm:p-3">
+                    <svg id="twin-svg" viewBox="0 0 680 560" class="w-full h-auto max-h-[540px] select-none" xmlns="http://www.w3.org/2000/svg">
+                        <defs>
+                            <!-- Solar Panel Gradient -->
+                            <linearGradient id="solarPanelGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#1e3a8a" />
+                                <stop offset="50%" stop-color="#1d4ed8" />
+                                <stop offset="100%" stop-color="#0f172a" />
+                            </linearGradient>
+
+                            <!-- Upper Tank Dynamic Water Gradient -->
+                            <linearGradient id="upperWaterGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                                <stop id="upper-grad-top" offset="0%" stop-color="#ef4444" />
+                                <stop id="upper-grad-bot" offset="100%" stop-color="#f97316" />
+                            </linearGradient>
+
+                            <!-- Lower Tank Dynamic Water Gradient -->
+                            <linearGradient id="lowerWaterGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                                <stop id="lower-grad-top" offset="0%" stop-color="#38bdf8" />
+                                <stop id="lower-grad-bot" offset="100%" stop-color="#0284c7" />
+                            </linearGradient>
+
+                            <!-- Clip paths for tanks -->
+                            <clipPath id="upperTankClip">
+                                <rect x="130" y="38" width="270" height="74" rx="36" />
+                            </clipPath>
+                            <clipPath id="lowerTankClip">
+                                <rect x="155" y="255" width="170" height="165" rx="18" />
+                            </clipPath>
+
+                            <!-- Glow Filter -->
+                            <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+                                <feGaussianBlur stdDeviation="3" result="blur" />
+                                <feComposite in="SourceGraphic" in2="blur" operator="over" />
+                            </filter>
+                        </defs>
+
+                        <!-- Subtle Blueprint Grid -->
+                        <g stroke="#1e293b" stroke-width="0.6" opacity="0.5">
+                            <line x1="0" y1="80" x2="680" y2="80" />
+                            <line x1="0" y1="160" x2="680" y2="160" />
+                            <line x1="0" y1="240" x2="680" y2="240" />
+                            <line x1="0" y1="320" x2="680" y2="320" />
+                            <line x1="0" y1="400" x2="680" y2="400" />
+                            <line x1="0" y1="480" x2="680" y2="480" />
+                            <line x1="170" y1="0" x2="170" y2="560" />
+                            <line x1="340" y1="0" x2="340" y2="560" />
+                            <line x1="510" y1="0" x2="510" y2="560" />
+                        </g>
+
+                        <!-- ==================== SUN & IRRADIANCE VISUAL ==================== -->
+                        <g id="sun-group" transform="translate(55, 58)">
+                            <circle id="sun-halo" cx="0" cy="0" r="32" fill="#f59e0b" opacity="0.18" class="sun-glow" />
+                            <circle id="sun-core" cx="0" cy="0" r="18" fill="#fbbf24" filter="url(#glow)" />
+                            <!-- Sun rays -->
+                            <g id="sun-rays" stroke="#fbbf24" stroke-width="2.5" stroke-linecap="round">
+                                <line x1="0" y1="-26" x2="0" y2="-21" />
+                                <line x1="0" y1="21" x2="0" y2="26" />
+                                <line x1="-26" y1="0" x2="-21" y2="0" />
+                                <line x1="21" y1="0" x2="26" y2="0" />
+                                <line x1="-18" y1="-18" x2="-15" y2="-15" />
+                                <line x1="15" y1="15" x2="18" y2="18" />
+                                <line x1="-18" y1="18" x2="-15" y2="15" />
+                                <line x1="15" y1="-15" x2="18" y2="-18" />
+                            </g>
+                            <text id="sun-watt-label" x="0" y="42" text-anchor="middle" fill="#fcd34d" font-size="10" font-family="JetBrains Mono" font-weight="bold">850 W/m²</text>
+                        </g>
+
+                        <!-- ==================== SOLAR COLLECTOR PANEL (Skewed as in Sketch) ==================== -->
+                        <g id="solar-collector">
+                            <!-- Collector Frame -->
+                            <polygon points="145,112 365,112 245,205 25,205" fill="url(#solarPanelGrad)" stroke="#60a5fa" stroke-width="2" />
+                            <!-- Evacuated Collector Tubes -->
+                            <g stroke="#93c5fd" stroke-width="2.2" opacity="0.75">
+                                <line x1="175" y1="115" x2="60" y2="202" />
+                                <line x1="205" y1="115" x2="90" y2="202" />
+                                <line x1="235" y1="115" x2="120" y2="202" />
+                                <line x1="265" y1="115" x2="150" y2="202" />
+                                <line x1="295" y1="115" x2="180" y2="202" />
+                                <line x1="325" y1="115" x2="210" y2="202" />
+                            </g>
+                            <!-- Thermal Heat Transfer Arrows into Upper Tank -->
+                            <g id="solar-heat-arrows" stroke="#f97316" stroke-width="2" fill="none" opacity="0.85">
+                                <path d="M190,126 L190,106 M185,111 L190,105 L195,111" />
+                                <path d="M250,126 L250,106 M245,111 L250,105 L255,111" />
+                                <path d="M310,126 L310,106 M305,111 L310,105 L315,111" />
+                            </g>
+                            <text x="145" y="220" text-anchor="middle" fill="#93c5fd" font-size="10" font-family="JetBrains Mono">SOLAR THERMAL COLLECTOR</text>
+                        </g>
+
+                        <!-- ==================== UPPER SOLAR HORIZONTAL TANK ==================== -->
+                        <g id="upper-tank-group">
+                            <!-- Tank Background -->
+                            <rect x="130" y="38" width="270" height="74" rx="36" fill="#0f172a" stroke="#64748b" stroke-width="2.5" />
+                            <!-- Dynamic Water Fill inside Upper Tank -->
+                            <g clip-path="url(#upperTankClip)">
+                                <rect id="upper-water-rect" x="130" y="48" width="270" height="64" fill="url(#upperWaterGrad)" opacity="0.88" />
+                                <!-- Water Surface Line -->
+                                <line id="upper-water-line" x1="130" y1="48" x2="400" y2="48" stroke="#fed7aa" stroke-width="2" />
+                            </g>
+                            <!-- Cylindrical End-Cap Ellipse (Left perspective like sketch) -->
+                            <ellipse cx="152" cy="75" rx="18" ry="35" fill="none" stroke="#94a3b8" stroke-width="2" />
+                            <!-- Tank Outer Rim -->
+                            <rect x="130" y="38" width="270" height="74" rx="36" fill="none" stroke="#94a3b8" stroke-width="2.5" />
+
+                            <!-- Upper Tank Sensor Badges -->
+                            <rect x="182" y="12" width="175" height="20" rx="6" fill="#1e293b" stroke="#475569" stroke-width="1" />
+                            <text x="269" y="25" text-anchor="middle" fill="#f8fafc" font-size="10.5" font-family="JetBrains Mono" font-weight="bold">UPPER SOLAR TANK (150L)</text>
+
+                            <!-- Live Sensor Telemetry Overlay Inside Upper Tank -->
+                            <rect x="200" y="56" width="145" height="38" rx="8" fill="#020617" fill-opacity="0.72" stroke="#f97316" stroke-width="1" />
+                            <text id="svg-upper-temp" x="272" y="73" text-anchor="middle" fill="#fb923c" font-size="13" font-family="JetBrains Mono" font-weight="bold">T₁: 68.5°C</text>
+                            <text id="svg-upper-vol" x="272" y="88" text-anchor="middle" fill="#e2e8f0" font-size="10.5" font-family="JetBrains Mono">L₁: 120.0L (80%)</text>
+                        </g>
+
+                        <!-- ==================== PIPE 1: UPPER TANK -> V1 -> LOWER TANK ==================== -->
+                        <g id="pipe-v1-group">
+                            <!-- Pipe Outer Casing -->
+                            <path d="M 380 112 L 380 185 Q 380 205 360 205 L 240 205 Q 220 205 220 225 L 220 255" fill="none" stroke="#334155" stroke-width="12" stroke-linecap="round" />
+                            <path d="M 380 112 L 380 185 Q 380 205 360 205 L 240 205 Q 220 205 220 225 L 220 255" fill="none" stroke="#0f172a" stroke-width="7" stroke-linecap="round" />
+                            <!-- Animated Flow Stream -->
+                            <path id="flow-v1" d="M 380 112 L 380 185 Q 380 205 360 205 L 240 205 Q 220 205 220 225 L 220 255" fill="none" stroke="#f97316" stroke-width="5" stroke-linecap="round" opacity="0" />
+
+                            <!-- SOLENOID VALVE V1 (Matches sketch position below Upper Tank right) -->
+                            <g id="valve-v1-icon" transform="translate(380, 148)" class="cursor-pointer" onclick="manualValveHint('V1')">
+                                <rect x="-18" y="-12" width="36" height="24" rx="5" fill="#1e293b" stroke="#94a3b8" stroke-width="2" id="v1-box" />
+                                <polygon points="-10,-6 10,6 10,-6 -10,6" fill="#64748b" id="v1-bowtie" />
+                                <rect x="24" y="-14" width="84" height="28" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1" />
+                                <text x="66" y="-2" text-anchor="middle" fill="#f8fafc" font-size="10" font-family="JetBrains Mono" font-weight="bold">VALVE V1</text>
+                                <text id="v1-status-svg" x="66" y="10" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="JetBrains Mono">CLOSED</text>
+                            </g>
+                        </g>
+
+                        <!-- ==================== PIPE 3: MAIN COLD WATER -> V3 -> LOWER TANK ==================== -->
+                        <g id="pipe-v3-group">
+                            <!-- Pipe Outer Casing -->
+                            <path d="M 565 295 L 325 295" fill="none" stroke="#334155" stroke-width="12" stroke-linecap="round" />
+                            <path d="M 565 295 L 325 295" fill="none" stroke="#0f172a" stroke-width="7" stroke-linecap="round" />
+                            <!-- Animated Cold Flow Stream -->
+                            <path id="flow-v3" d="M 565 295 L 325 295" fill="none" stroke="#38bdf8" stroke-width="5" stroke-linecap="round" opacity="0" />
+
+                            <!-- Main Water Supply Source Label -->
+                            <rect x="520" y="262" width="142" height="24" rx="6" fill="#0c4a6e" stroke="#0284c7" stroke-width="1.2" />
+                            <text x="591" y="277" text-anchor="middle" fill="#bae6fd" font-size="10" font-family="JetBrains Mono" font-weight="bold">MAIN COLD WATER</text>
+                            <text id="svg-cold-temp" x="591" y="315" text-anchor="middle" fill="#7dd3fc" font-size="10" font-family="JetBrains Mono">T_in: 19.0°C</text>
+
+                            <!-- SOLENOID VALVE V3 -->
+                            <g id="valve-v3-icon" transform="translate(425, 295)" class="cursor-pointer" onclick="manualValveHint('V3')">
+                                <rect x="-14" y="-16" width="28" height="32" rx="5" fill="#1e293b" stroke="#94a3b8" stroke-width="2" id="v3-box" />
+                                <polygon points="-7,-9 7,9 -7,9 7,-9" fill="#64748b" id="v3-bowtie" />
+                                <rect x="-42" y="-44" width="84" height="24" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1" />
+                                <text x="0" y="-33" text-anchor="middle" fill="#f8fafc" font-size="10" font-family="JetBrains Mono" font-weight="bold">VALVE V3</text>
+                                <text id="v3-status-svg" x="0" y="-23" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="JetBrains Mono">CLOSED</text>
+                            </g>
+                        </g>
+
+                        <!-- ==================== LOWER MIXING TANK (Vertical Cylinder as in Sketch) ==================== -->
+                        <g id="lower-tank-group">
+                            <!-- Tank Shell -->
+                            <rect x="155" y="255" width="170" height="165" rx="18" fill="#0f172a" stroke="#64748b" stroke-width="2.5" />
+
+                            <!-- Dynamic Water Level inside Lower Tank -->
+                            <g clip-path="url(#lowerTankClip)">
+                                <rect id="lower-water-rect" x="155" y="405" width="170" height="15" fill="url(#lowerWaterGrad)" opacity="0.88" />
+                                <line id="lower-water-line" x1="155" y1="405" x2="325" y2="405" stroke="#bae6fd" stroke-width="2" />
+                            </g>
+
+                            <!-- Top Cylinder Rim Ellipse (matches sketch top circle perspective) -->
+                            <ellipse cx="240" cy="266" rx="83" ry="11" fill="none" stroke="#94a3b8" stroke-width="1.5" opacity="0.7" />
+                            <rect x="155" y="255" width="170" height="165" rx="18" fill="none" stroke="#94a3b8" stroke-width="2.5" />
+
+                            <!-- Motorized Agitator / Impeller (Matches vertical rod + star blades in sketch) -->
+                            <g id="mixer-assembly">
+                                <!-- Motor Head on Top Left of Lower Tank (just like the sketch!) -->
+                                <circle cx="195" cy="266" r="9" fill="#334155" stroke="#cbd5e1" stroke-width="2" id="mixer-motor-head" />
+                                <circle cx="195" cy="266" r="3.5" fill="#64748b" id="mixer-motor-led" />
+                                <!-- Vertical Shaft -->
+                                <line x1="195" y1="275" x2="195" y2="385" stroke="#cbd5e1" stroke-width="2.5" />
+                                <!-- Rotating Impeller Blades at bottom -->
+                                <g id="impeller-blades">
+                                    <line x1="175" y1="385" x2="215" y2="385" stroke="#f8fafc" stroke-width="2.5" stroke-linecap="round" />
+                                    <line x1="181" y1="373" x2="209" y2="397" stroke="#f8fafc" stroke-width="2.5" stroke-linecap="round" />
+                                    <line x1="209" y1="373" x2="181" y2="397" stroke="#f8fafc" stroke-width="2.5" stroke-linecap="round" />
+                                </g>
+                            </g>
+
+                            <!-- Lower Tank Label & Live Telemetry Box -->
+                            <rect x="18" y="295" width="124" height="72" rx="10" fill="#0f172a" stroke="#334155" stroke-width="1.2" />
+                            <text x="80" y="313" text-anchor="middle" fill="#cbd5e1" font-size="10" font-family="JetBrains Mono" font-weight="bold">LOWER MIX TANK</text>
+                            <text id="svg-lower-temp" x="80" y="334" text-anchor="middle" fill="#38bdf8" font-size="14" font-family="JetBrains Mono" font-weight="bold">T₂: 22.0°C</text>
+                            <text id="svg-lower-vol" x="80" y="353" text-anchor="middle" fill="#94a3b8" font-size="10.5" font-family="JetBrains Mono">L₂: 5.0L (6%)</text>
+                        </g>
+
+                        <!-- ==================== PIPE 2: LOWER TANK -> V2 -> SHOWER HEAD ==================== -->
+                        <g id="pipe-v2-group">
+                            <!-- Pipe Outer Casing -->
+                            <path d="M 240 420 L 240 482 Q 240 494 225 494 L 195 494 Q 182 494 182 504 L 182 512" fill="none" stroke="#334155" stroke-width="12" stroke-linecap="round" />
+                            <path d="M 240 420 L 240 482 Q 240 494 225 494 L 195 494 Q 182 494 182 504 L 182 512" fill="none" stroke="#0f172a" stroke-width="7" stroke-linecap="round" />
+                            <!-- Animated Shower Outlet Flow -->
+                            <path id="flow-v2" d="M 240 420 L 240 482 Q 240 494 225 494 L 195 494 Q 182 494 182 504 L 182 512" fill="none" stroke="#34d399" stroke-width="5" stroke-linecap="round" opacity="0" />
+
+                            <!-- SOLENOID VALVE V2 -->
+                            <g id="valve-v2-icon" transform="translate(240, 452)" class="cursor-pointer" onclick="toggleShowerManual()">
+                                <rect x="-18" y="-12" width="36" height="24" rx="5" fill="#1e293b" stroke="#94a3b8" stroke-width="2" id="v2-box" />
+                                <polygon points="-10,-6 10,6 10,-6 -10,6" fill="#64748b" id="v2-bowtie" />
+                                <rect x="24" y="-14" width="112" height="28" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1" />
+                                <text x="80" y="-2" text-anchor="middle" fill="#f8fafc" font-size="10" font-family="JetBrains Mono" font-weight="bold">VALVE V2 (OUT)</text>
+                                <text id="v2-status-svg" x="80" y="10" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="JetBrains Mono">CLOSED</text>
+                            </g>
+
+                            <!-- SHOWER HEAD (Matches sketch bottom-left shower nozzle & water spray) -->
+                            <g id="shower-head" transform="translate(182, 512)">
+                                <path d="M -24 6 Q 0 -6 24 6 Z" fill="#64748b" stroke="#cbd5e1" stroke-width="1.5" />
+                                <rect x="-24" y="6" width="48" height="4" rx="2" fill="#94a3b8" />
+                                <text x="-34" y="10" text-anchor="end" fill="#cbd5e1" font-size="11" font-family="JetBrains Mono" font-weight="bold">SHOWER</text>
+                                <text id="shower-temp-tag" x="34" y="10" text-anchor="start" fill="#64748b" font-size="10.5" font-family="JetBrains Mono">OFF</text>
+
+                                <!-- Animated Water Spray Droplets -->
+                                <g id="shower-spray" opacity="0">
+                                    <line x1="-16" y1="12" x2="-20" y2="26" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" class="shower-stream" />
+                                    <line x1="-8" y1="12" x2="-10" y2="28" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" class="shower-stream" style="animation-delay: 0.15s" />
+                                    <line x1="0" y1="12" x2="0" y2="30" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" class="shower-stream" style="animation-delay: 0.3s" />
+                                    <line x1="8" y1="12" x2="10" y2="28" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" class="shower-stream" style="animation-delay: 0.1s" />
+                                    <line x1="16" y1="12" x2="20" y2="26" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" class="shower-stream" style="animation-delay: 0.25s" />
+                                </g>
+                            </g>
+                        </g>
+
+                        <!-- ==================== EMBEDDED TELEMETRY TABLE (Directly matching the sketch's Upper/Lower Tank L | t° table) ==================== -->
+                        <g transform="translate(415, 385)">
+                            <rect x="0" y="0" width="248" height="106" rx="10" fill="#0f172a" stroke="#475569" stroke-width="1.5" />
+                            <text x="12" y="20" fill="#94a3b8" font-size="10" font-family="JetBrains Mono" font-weight="bold">SENSOR DATA TABLE</text>
+                            <!-- Table Grid Lines -->
+                            <line x1="0" y1="28" x2="248" y2="28" stroke="#334155" stroke-width="1.2" />
+                            <line x1="0" y1="66" x2="248" y2="66" stroke="#334155" stroke-width="1.2" />
+                            <line x1="115" y1="0" x2="115" y2="106" stroke="#334155" stroke-width="1.2" />
+                            <line x1="182" y1="0" x2="182" y2="106" stroke="#334155" stroke-width="1.2" />
+
+                            <!-- Headers -->
+                            <text x="148" y="19" text-anchor="middle" fill="#cbd5e1" font-size="11" font-family="JetBrains Mono" font-weight="bold">L (Vol)</text>
+                            <text x="215" y="19" text-anchor="middle" fill="#cbd5e1" font-size="11" font-family="JetBrains Mono" font-weight="bold">t° (°C)</text>
+
+                            <!-- Row 1: Upper Tank -->
+                            <text x="12" y="51" fill="#f8fafc" font-size="11" font-family="JetBrains Mono">Upper tank:</text>
+                            <text id="tbl-upper-l" x="148" y="51" text-anchor="middle" fill="#fbbf24" font-size="11" font-family="JetBrains Mono" font-weight="bold">120.0L</text>
+                            <text id="tbl-upper-t" x="215" y="51" text-anchor="middle" fill="#fb923c" font-size="11" font-family="JetBrains Mono" font-weight="bold">68.5°</text>
+
+                            <!-- Row 2: Lower Tank -->
+                            <text x="12" y="89" fill="#f8fafc" font-size="11" font-family="JetBrains Mono">Lower tank:</text>
+                            <text id="tbl-lower-l" x="148" y="89" text-anchor="middle" fill="#38bdf8" font-size="11" font-family="JetBrains Mono" font-weight="bold">5.0L</text>
+                            <text id="tbl-lower-t" x="215" y="89" text-anchor="middle" fill="#34d399" font-size="11" font-family="JetBrains Mono" font-weight="bold">22.0°</text>
+                        </g>
+                    </svg>
+                </div>
+
+                <!-- Environmental & Boundary Condition Sliders -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+                    <!-- Solar Irradiance Control -->
+                    <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+                        <div class="flex items-center justify-between text-xs mb-1.5">
+                            <span class="text-slate-400 font-medium flex items-center gap-1.5">
+                                <span class="text-amber-400">☀</span> Solar Irradiance
+                            </span>
+                            <span id="irradiance-val" class="font-mono-tech font-bold text-amber-400">850 W/m²</span>
+                        </div>
+                        <input type="range" id="irradiance-slider" min="0" max="1000" step="50" value="850" class="w-full h-1.5 bg-slate-800 rounded-lg cursor-pointer" oninput="updateEnvironment()">
+                        <div class="flex justify-between text-[10px] text-slate-500 font-mono-tech mt-1">
+                            <button onclick="setSolarPreset(0)" class="hover:text-slate-300">Night (0)</button>
+                            <button onclick="setSolarPreset(450)" class="hover:text-slate-300">Cloudy (450)</button>
+                            <button onclick="setSolarPreset(950)" class="hover:text-amber-400">Peak Sun</button>
+                        </div>
+                    </div>
+
+                    <!-- Main Cold Water Supply Temperature -->
+                    <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+                        <div class="flex items-center justify-between text-xs mb-1.5">
+                            <span class="text-slate-400 font-medium flex items-center gap-1.5">
+                                <span class="text-sky-400">❄</span> Mains Cold Temp
+                            </span>
+                            <span id="cold-temp-val" class="font-mono-tech font-bold text-sky-400">19.0°C</span>
+                        </div>
+                        <input type="range" id="cold-temp-slider" min="10" max="28" step="0.5" value="19" class="w-full h-1.5 bg-slate-800 rounded-lg cursor-pointer" oninput="updateEnvironment()">
+                        <div class="flex justify-between text-[10px] text-slate-500 font-mono-tech mt-1">
+                            <span>10°C Winter</span>
+                            <span>19°C Std</span>
+                            <span>28°C Warm</span>
+                        </div>
+                    </div>
+
+                    <!-- Target Batch Bath Volume -->
+                    <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+                        <div class="flex items-center justify-between text-xs mb-1.5">
+                            <span class="text-slate-400 font-medium flex items-center gap-1.5">
+                                <span class="text-emerald-400">💧</span> Bath Batch Vol
+                            </span>
+                            <span id="batch-vol-val" class="font-mono-tech font-bold text-emerald-400">45 L</span>
+                        </div>
+                        <input type="range" id="batch-vol-slider" min="25" max="70" step="5" value="45" class="w-full h-1.5 bg-slate-800 rounded-lg cursor-pointer" oninput="updateEnvironment()">
+                        <div class="flex justify-between text-[10px] text-slate-500 font-mono-tech mt-1">
+                            <span>25L Quick</span>
+                            <span>45L Normal</span>
+                            <span>70L Full</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- RIGHT COLUMN: Sensor simulator + controller HMI -->
+        <section class="lg:col-span-5 flex flex-col gap-4">
+
+            <!-- Operator-controlled virtual sensor inputs -->
+            <div id="sensor-simulator-panel" class="bg-slate-900 border border-cyan-800/70 rounded-2xl p-4 sm:p-5 shadow-xl flex flex-col gap-3">
+                <div class="flex items-center justify-between gap-3 border-b border-slate-800 pb-2.5">
+                    <div>
+                        <h2 class="text-sm font-bold tracking-wide text-slate-100 uppercase">Virtual Sensor Inputs</h2>
+                        <p class="text-[11px] text-slate-400 mt-1">Operator mode · Enter readings to inject into the simulation</p>
+                    </div>
+                    <span class="text-[10px] font-mono-tech rounded-full px-2 py-1 border border-cyan-500/40 text-cyan-300">SIMULATED</span>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <label class="text-xs text-slate-300">Upper tank temperature (°C)
+                        <input id="sensor-upper-temp" type="number" min="0" max="100" step="0.1" value="68.5" class="mt-1 w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm font-mono-tech text-amber-300">
+                        <span class="text-[10px] text-slate-500">Solar tank sensor</span>
+                    </label>
+                    <label class="text-xs text-slate-300">Lower tank temperature (°C)
+                        <input id="sensor-lower-temp" type="number" min="0" max="90" step="0.1" value="22" class="mt-1 w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm font-mono-tech text-sky-300">
+                        <span class="text-[10px] text-slate-500">Lower vessel sensor</span>
+                    </label>
+                    <label class="text-xs text-slate-300">Mixed outlet temperature (°C)
+                        <input id="sensor-mixed-temp" type="number" min="0" max="90" step="0.1" value="22" class="mt-1 w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm font-mono-tech text-emerald-300">
+                        <span class="text-[10px] text-slate-500">Mixed-water sensor</span>
+                    </label>
+                    <label class="text-xs text-slate-300">Flow sensor (L/s)
+                        <input id="sensor-flow-rate" type="number" min="0" max="10" step="0.1" value="4.2" class="mt-1 w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm font-mono-tech text-cyan-300">
+                        <span class="text-[10px] text-slate-500">Scales simulated valve flow</span>
+                    </label>
+                    <label class="text-xs text-slate-300 col-span-2">Upper tank water level (%)
+                        <div class="flex items-center gap-3 mt-1">
+                            <input id="sensor-water-level" type="range" min="0" max="100" step="1" value="83" class="w-full accent-cyan-400">
+                            <span id="sensor-water-level-value" class="font-mono-tech text-cyan-300 w-12 text-right">83%</span>
+                        </div>
+                        <span class="text-[10px] text-slate-500">Maps to the 150 L upper tank</span>
+                    </label>
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-950/70 rounded-xl p-3">
+                    <div><div class="text-[10px] text-slate-500">LIVE UPPER</div><div id="live-sensor-upper" class="font-mono-tech text-amber-300 text-sm">68.5°C</div></div>
+                    <div><div class="text-[10px] text-slate-500">LIVE LOWER</div><div id="live-sensor-lower" class="font-mono-tech text-sky-300 text-sm">22.0°C</div></div>
+                    <div><div class="text-[10px] text-slate-500">LIVE MIXED</div><div id="live-sensor-mixed" class="font-mono-tech text-emerald-300 text-sm">22.0°C</div></div>
+                    <div><div class="text-[10px] text-slate-500">LIVE LEVEL</div><div id="live-sensor-level" class="font-mono-tech text-cyan-300 text-sm">83%</div></div>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <button onclick="applySensorInputs()" class="flex-1 min-w-[150px] rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs px-3 py-2.5">APPLY SENSOR READINGS</button>
+                    <button onclick="resetSensorInputs()" class="rounded-lg border border-slate-600 hover:bg-slate-800 text-slate-200 text-xs px-3 py-2.5">RESET DEFAULTS</button>
+                </div>
+                <p class="text-[10px] text-slate-500">These are virtual readings. Applying them changes the simulated plant state; the physics and controller continue running afterward.</p>
+            </div>
+
+            <!-- Embedded Controller Chassis -->
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-2xl flex flex-col gap-4">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                    <div class="flex items-center gap-2">
+                        <div class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></div>
+                        <h2 class="text-sm font-bold tracking-wide text-slate-100 uppercase">User Bath Controller HMI</h2>
+                    </div>
+                    <span class="text-[11px] font-mono-tech text-slate-400">PID + MASS BALANCE</span>
+                </div>
+
+                <!-- OLED / LCD Embedded Status Display -->
+                <div class="oled-screen rounded-xl p-3.5 font-mono-tech text-emerald-400 relative overflow-hidden">
+                    <!-- Top Status Line -->
+                    <div class="flex items-center justify-between text-[11px] text-emerald-500/80 border-b border-emerald-500/20 pb-1.5 mb-2">
+                        <span id="lcd-phase">STATE: IDLE_READY</span>
+                        <span id="lcd-clock">00:00</span>
+                    </div>
+
+                    <!-- Primary Setpoint & Keypad Input Row -->
+                    <div class="grid grid-cols-2 gap-3 items-center mb-3">
+                        <div class="bg-emerald-950/50 border border-emerald-500/25 rounded-lg p-2">
+                            <div class="text-[10px] text-emerald-400/70 uppercase">Keypad Buffer / Set</div>
+                            <div class="flex items-baseline gap-1 mt-0.5">
+                                <span id="lcd-keypad-display" class="text-2xl sm:text-3xl font-bold text-emerald-300 tracking-wider">38</span>
+                                <span class="text-sm text-emerald-400">°C</span>
+                            </div>
+                            <div id="lcd-scald-warn" class="text-[10px] text-emerald-400/80 mt-0.5">ACTIVE TARGET: 38.0°C</div>
+                        </div>
+
+                        <div class="bg-emerald-950/50 border border-emerald-500/25 rounded-lg p-2">
+                            <div class="text-[10px] text-emerald-400/70 uppercase">Lower Mix Temp</div>
+                            <div class="flex items-baseline gap-1 mt-0.5">
+                                <span id="lcd-lower-temp" class="text-2xl sm:text-3xl font-bold text-cyan-300 tracking-wider">22.0</span>
+                                <span class="text-sm text-cyan-400">°C</span>
+                            </div>
+                            <div id="lcd-progress-text" class="text-[10px] text-emerald-400/80 mt-0.5">VOL: 5.0 / 45.0 L</div>
+                        </div>
+                    </div>
+
+                    <!-- Actuator Hardware Matrix Status -->
+                    <div class="grid grid-cols-4 gap-1.5 text-center text-[10px]">
+                        <div id="badge-v1" class="py-1 px-1.5 rounded bg-slate-900/90 border border-slate-700 text-slate-400">
+                            <div class="font-bold">V1 HOT</div>
+                            <div id="badge-v1-state">OFF</div>
+                        </div>
+                        <div id="badge-v3" class="py-1 px-1.5 rounded bg-slate-900/90 border border-slate-700 text-slate-400">
+                            <div class="font-bold">V3 COLD</div>
+                            <div id="badge-v3-state">OFF</div>
+                        </div>
+                        <div id="badge-mix" class="py-1 px-1.5 rounded bg-slate-900/90 border border-slate-700 text-slate-400">
+                            <div class="font-bold">MIXER</div>
+                            <div id="badge-mix-state">OFF</div>
+                        </div>
+                        <div id="badge-v2" class="py-1 px-1.5 rounded bg-slate-900/90 border border-slate-700 text-slate-400">
+                            <div class="font-bold">V2 SHWR</div>
+                            <div id="badge-v2-state">OFF</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Quick Preset Temperature Pills -->
+                <div class="flex items-center justify-between gap-1.5">
+                    <span class="text-[11px] font-mono-tech text-slate-400">PRESETS:</span>
+                    <div class="flex flex-wrap gap-1.5">
+                        <button onclick="applyPresetTemp(34)" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-mono-tech text-cyan-300 transition">34°C Cool</button>
+                        <button onclick="applyPresetTemp(38)" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-mono-tech text-emerald-300 transition">38°C Warm</button>
+                        <button onclick="applyPresetTemp(42)" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-mono-tech text-amber-300 transition">42°C Hot</button>
+                        <button onclick="applyPresetTemp(46)" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-mono-tech text-orange-300 transition">46°C Max</button>
+                    </div>
+                </div>
+
+                <!-- 4x4 Industrial Matrix Keypad -->
+                <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+                    <div class="grid grid-cols-4 gap-2 font-mono-tech">
+                        <!-- Row 1 -->
+                        <button onclick="pressKey('1')" class="keypad-btn py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-base border border-slate-700">1</button>
+                        <button onclick="pressKey('2')" class="keypad-btn py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-base border border-slate-700">2</button>
+                        <button onclick="pressKey('3')" class="keypad-btn py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-base border border-slate-700">3</button>
+                        <button onclick="pressKey('CLR')" class="keypad-btn py-3 rounded-xl bg-amber-600/25 hover:bg-amber-600/40 text-amber-300 font-bold text-xs border border-amber-500/40">CLR</button>
+
+                        <!-- Row 2 -->
+                        <button onclick="pressKey('4')" class="keypad-btn py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-base border border-slate-700">4</button>
+                        <button onclick="pressKey('5')" class="keypad-btn py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-base border border-slate-700">5</button>
+                        <button onclick="pressKey('6')" class="keypad-btn py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-base border border-slate-700">6</button>
+                        <button onclick="pressKey('INC')" class="keypad-btn py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 font-bold text-sm border border-slate-700">+1°</button>
+
+                        <!-- Row 3 -->
+                        <button onclick="pressKey('7')" class="keypad-btn py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-base border border-slate-700">7</button>
+                        <button onclick="pressKey('8')" class="keypad-btn py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-base border border-slate-700">8</button>
+                        <button onclick="pressKey('9')" class="keypad-btn py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-base border border-slate-700">9</button>
+                        <button onclick="pressKey('DEC')" class="keypad-btn py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 font-bold text-sm border border-slate-700">-1°</button>
+
+                        <!-- Row 4 -->
+                        <button onclick="pressKey('STOP')" class="keypad-btn py-3 rounded-xl bg-rose-600/25 hover:bg-rose-600/40 text-rose-300 font-bold text-xs border border-rose-500/40">STOP</button>
+                        <button onclick="pressKey('0')" class="keypad-btn py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-base border border-slate-700">0</button>
+                        <button onclick="pressKey('OK')" class="col-span-2 keypad-btn py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-extrabold text-sm tracking-wide shadow-lg shadow-emerald-500/20">SET / START BATH</button>
+                    </div>
+                </div>
+
+                <!-- Shower Control Action Bar -->
+                <div class="flex items-center justify-between gap-2 bg-slate-950/90 border border-slate-800 rounded-xl p-3">
+                    <div>
+                        <div class="text-xs font-semibold text-slate-200">Shower Outlet Valve (V2)</div>
+                        <div id="shower-subtext" class="text-[11px] text-slate-400">Auto-opens when bath water reaches target temp</div>
+                    </div>
+                    <button id="shower-toggle-btn" onclick="toggleShowerManual()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-mono-tech font-bold text-slate-300 transition">
+                        OPEN V2 SHOWER
+                    </button>
+                </div>
+            </div>
+
+            <!-- Simulation Event Log -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3.5 flex flex-col gap-2 flex-grow">
+                <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-mono-tech font-bold text-slate-400 uppercase tracking-wider">Simulation Event Log</span>
+                    <button onclick="clearSerialLog()" class="text-[10px] font-mono-tech text-slate-500 hover:text-slate-300">CLEAR LOG</button>
+                </div>
+                <div id="serial-log" class="bg-slate-950 rounded-xl border border-slate-800/90 p-2.5 h-36 overflow-y-auto font-mono-tech text-[11px] space-y-1 text-slate-300">
+                    <!-- Dynamic logs injected here -->
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-slate-800/80 py-3 px-4 text-center text-[11px] text-slate-500">
+        Solar Thermal Simulation Digital Twin • Mass-Energy Mixing Solver: <span class="font-mono-tech text-slate-400">T_mix = (m₁·T₁ + m₂·T₂) / (m₁ + m₂)</span> • Safety Scald Limiter Active (&le; 50°C)
+    </footer>
+    </div>
+
+
+    <script>
+        /**
+         * ============================================================================
+         * EMBEDDED SOLAR WATER HEATER & THERMAL MIXING DIGITAL TWIN ENGINE
+         * ============================================================================
+         * Models:
+         * 1. Upper Solar Thermal Collector + 150L Insulated Storage Tank
+         * 2. Solenoid Valves: V1 (Hot Feed), V3 (Mains Cold Feed), V2 (Shower Outlet)
+         * 3. Lower 80L Mixing Vessel with Motorized Agitator/Impeller
+         * 4. Closed-Loop Embedded State Machine Controller with Keypad HMI
+         */
+
+        // --- Physical System Constants ---
+        const UPPER_MAX_VOL = 150.0;     // Liters
+        const LOWER_MAX_VOL = 80.0;      // Liters
+        const MIN_SET_TEMP = 25.0;       // °C safety floor
+        const MAX_SET_TEMP = 50.0;       // °C anti-scald safety ceiling
+        const SCALD_WARN_TEMP = 46.0;    // °C warning threshold
+        const FLOW_RATE_V1 = 4.2;        // Liters/sec hot inlet
+        const FLOW_RATE_V3 = 4.8;        // Liters/sec cold inlet
+        const FLOW_RATE_V2 = 3.2;        // Liters/sec shower drain
+
+        // --- Live Plant State ---
+        const plant = {
+            // Upper Solar Tank
+            upperVol: 125.0,             // Liters
+            upperTemp: 68.5,             // °C
+            mixedTemp: 22.0,             // °C mixed outlet sensor reading
+            sensorFlowRate: 4.2,         // L/s operator-injected flow sensor value
+
+            // Lower Mixing Tank
+            lowerVol: 5.0,               // Liters residual
+            lowerTemp: 22.0,             // °C
+
+            // Environment & User Parameters
+            solarIrradiance: 850,        // W/m² (0 - 1000)
+            coldSupplyTemp: 19.0,        // °C
+            targetBatchVol: 45.0,        // Liters desired per bath
+
+            // User Setpoint & Keypad Buffer
+            keypadBuffer: "38",
+            targetTemp: 38.0,
+            homeRequest: null,
+
+            // Actuators
+            v1Open: false,               // Hot water inlet from upper tank
+            v3Open: false,               // Cold water inlet from mains
+            v2Open: false,               // Shower outlet valve
+            mixerOn: false,              // Agitator motor
+
+            // Embedded Controller FSM State
+            // States: 'IDLE', 'DOSING_HOT', 'TEMPERING_COLD', 'STABILIZING', 'READY_SHOWER', 'SHOWERING'
+            fsmState: 'IDLE',
+            targetHotVolToAdd: 0,
+            hotAddedSoFar: 0,
+            stabilizeTimer: 0,
+            simSpeed: 1,
+            elapsedSeconds: 0
+        };
+
+        let toastTimeout = null;
+
+        // --- Utility: Show Non-Intrusive Toast Notification ---
+        function showToast(msg, duration = 3500) {
+            const banner = document.getElementById('toast-banner');
+            const text = document.getElementById('toast-message');
+            text.textContent = msg;
+            banner.classList.remove('hidden');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                banner.classList.add('hidden');
+            }, duration);
+        }
+
+        // --- Durable local queue for every event and operator-entered sensor sample ---
+        const CLOUD_QUEUE_KEY = 'solarTwinCloudQueueV1';
+        function readCloudQueue() {
+            try { return JSON.parse(localStorage.getItem(CLOUD_QUEUE_KEY) || '{"events":[]}'); }
+            catch (_) { return { events: [] }; }
+        }
+        function queueCloudEvent(type, payload) {
+            const queue = readCloudQueue();
+            queue.events.push({ eventId: (crypto.randomUUID ? crypto.randomUUID() : `evt-${Date.now()}-${Math.random()}`), timestamp: new Date().toISOString(), type, payload });
+            localStorage.setItem(CLOUD_QUEUE_KEY, JSON.stringify(queue));
+        }
+        function queueSensorRecord() {
+            queueCloudEvent('SENSOR_INPUT', {
+                upperTemp: plant.upperTemp, lowerTemp: plant.lowerTemp, mixedTemp: plant.mixedTemp,
+                flowRate: plant.sensorFlowRate, upperLevelPercent: Number((plant.upperVol / UPPER_MAX_VOL * 100).toFixed(1)),
+                upperVolume: plant.upperVol, solarIrradiance: plant.solarIrradiance,
+                coldSupplyTemp: plant.coldSupplyTemp, targetBatchVol: plant.targetBatchVol
+            });
+        }
+
+        // --- Utility: Append to Simulation Event Log ---
+        function logSerial(message, level = 'INFO') {
+            queueCloudEvent('SYSTEM_EVENT', { level, message, state: { ...plant } });
+            queueCloudEvent('SYSTEM_EVENT', { level, message, state: { ...plant } });
+            const logEl = document.getElementById('serial-log');
+            const now = new Date();
+            const ts = now.toTimeString().split(' ')[0];
+            let colorClass = 'text-slate-300';
+            if (level === 'ACT') colorClass = 'text-cyan-400';
+            if (level === 'WARN') colorClass = 'text-amber-400';
+            if (level === 'READY') colorClass = 'text-emerald-400 font-semibold';
+            if (level === 'ERR') colorClass = 'text-rose-400 font-semibold';
+
+            const line = document.createElement('div');
+            line.className = colorClass;
+            line.textContent = `[${ts}] [${level}] ${message}`;
+            logEl.appendChild(line);
+            logEl.scrollTop = logEl.scrollHeight;
+
+            // Keep max 60 lines
+            while (logEl.children.length > 60) {
+                logEl.removeChild(logEl.firstChild);
+            }
+        }
+
+        function clearSerialLog() {
+            document.getElementById('serial-log').innerHTML = '';
+            logSerial('Serial buffer cleared.', 'INFO');
+        }
+
+        // --- Simulation Speed & Environment Controls ---
+        function setSimSpeed(speed) {
+            plant.simSpeed = speed;
+            [1, 3, 8].forEach(s => {
+                const btn = document.getElementById(`speed-${s}`);
+                if (s === speed) {
+                    btn.className = 'px-2.5 py-1 text-xs font-mono-tech rounded-md bg-amber-500 text-slate-950 font-bold transition';
+                } else {
+                    btn.className = 'px-2.5 py-1 text-xs font-mono-tech rounded-md text-slate-300 hover:text-white transition';
+                }
+            });
+            logSerial(`Simulation time-step multiplier set to ${speed}x`, 'INFO');
+        }
+
+        function setSolarPreset(watts) {
+            document.getElementById('irradiance-slider').value = watts;
+            updateEnvironment();
+        }
+
+        function updateEnvironment() {
+            plant.solarIrradiance = parseFloat(document.getElementById('irradiance-slider').value);
+            plant.coldSupplyTemp = parseFloat(document.getElementById('cold-temp-slider').value);
+            plant.targetBatchVol = parseFloat(document.getElementById('batch-vol-slider').value);
+
+            document.getElementById('irradiance-val').textContent = `${plant.solarIrradiance} W/m²`;
+            document.getElementById('cold-temp-val').textContent = `${plant.coldSupplyTemp.toFixed(1)}°C`;
+            document.getElementById('batch-vol-val').textContent = `${plant.targetBatchVol} L`;
+            document.getElementById('svg-cold-temp').textContent = `T_in: ${plant.coldSupplyTemp.toFixed(1)}°C`;
+            document.getElementById('sun-watt-label').textContent = `${plant.solarIrradiance} W/m²`;
+            queueCloudEvent('PARAMETER_CHANGE', {
+                solarIrradiance: plant.solarIrradiance,
+                coldSupplyTemp: plant.coldSupplyTemp,
+                targetBatchVol: plant.targetBatchVol
+            });
+
+            // Update Sun Visual Appearance based on Irradiance
+            const sunCore = document.getElementById('sun-core');
+            const sunHalo = document.getElementById('sun-halo');
+            const sunRays = document.getElementById('sun-rays');
+            const heatArrows = document.getElementById('solar-heat-arrows');
+
+            if (plant.solarIrradiance === 0) {
+                sunCore.setAttribute('fill', '#475569');
+                sunHalo.setAttribute('opacity', '0');
+                sunRays.setAttribute('opacity', '0.15');
+                heatArrows.setAttribute('opacity', '0.1');
+            } else if (plant.solarIrradiance < 500) {
+                sunCore.setAttribute('fill', '#f59e0b');
+                sunHalo.setAttribute('opacity', '0.12');
+                sunRays.setAttribute('opacity', '0.5');
+                heatArrows.setAttribute('opacity', '0.45');
+            } else {
+                sunCore.setAttribute('fill', '#fbbf24');
+                sunHalo.setAttribute('opacity', '0.25');
+                sunRays.setAttribute('opacity', '1');
+                heatArrows.setAttribute('opacity', '0.9');
+            }
+        }
+
+        function applySensorInputs() {
+            const read = (id, min, max) => {
+                const value = Number(document.getElementById(id).value);
+                if (!Number.isFinite(value) || value < min || value > max) throw new Error(`Enter a value from ${min} to ${max} for ${id.replace('sensor-', '').replaceAll('-', ' ')}.`);
+                return value;
+            };
+            try {
+                plant.upperTemp = read('sensor-upper-temp', 0, 100);
+                plant.lowerTemp = read('sensor-lower-temp', 0, 90);
+                plant.mixedTemp = read('sensor-mixed-temp', 0, 90);
+                plant.sensorFlowRate = read('sensor-flow-rate', 0, 10);
+                const level = read('sensor-water-level', 0, 100);
+                plant.upperVol = UPPER_MAX_VOL * level / 100;
+                queueSensorRecord();
+                logSerial(`Operator injected sensor readings: upper ${plant.upperTemp.toFixed(1)}°C, lower ${plant.lowerTemp.toFixed(1)}°C, mixed ${plant.mixedTemp.toFixed(1)}°C, flow ${plant.sensorFlowRate.toFixed(1)} L/s, level ${level.toFixed(0)}%.`, 'INFO');
+                showToast('Virtual sensor readings applied to the simulation.');
+                renderUI();
+            } catch (error) {
+                showToast(error.message);
+            }
+        }
+
+        function resetSensorInputs() {
+            document.getElementById('sensor-upper-temp').value = 68.5;
+            document.getElementById('sensor-lower-temp').value = 22;
+            document.getElementById('sensor-mixed-temp').value = 22;
+            document.getElementById('sensor-flow-rate').value = 4.2;
+            document.getElementById('sensor-water-level').value = 83;
+            document.getElementById('sensor-water-level-value').textContent = '83%';
+            applySensorInputs();
+        }
+
+        function refillUpperTank() {
+            plant.upperVol = 140.0;
+            plant.upperTemp = Math.max(plant.upperTemp, 72.0);
+            logSerial('Upper solar collector tank recharged to 140.0L @ 72.0°C', 'INFO');
+            showToast('Upper Solar Tank refilled to 140L (72°C)');
+            renderUI();
+        }
+
+        function emergencyStop() {
+            plant.v1Open = false;
+            plant.v2Open = false;
+            plant.v3Open = false;
+            plant.mixerOn = false;
+            plant.fsmState = 'IDLE';
+            plant.stabilizeTimer = 0;
+            logSerial('EMERGENCY STOP TRIGGERED! All solenoids (V1, V2, V3) & Mixer de-energized.', 'ERR');
+            showToast('E-STOP: All valves closed & mixer halted.');
+            renderUI();
+        }
+
+        // --- Keypad & HMI Handling ---
+        function applyPresetTemp(temp) {
+            plant.keypadBuffer = String(temp);
+            document.getElementById('lcd-keypad-display').textContent = plant.keypadBuffer;
+            startBathPreparation(temp);
+        }
+
+        function pressKey(key) {
+            if (key >= '0' && key <= '9') {
+                if (plant.keypadBuffer.length >= 2) {
+                    plant.keypadBuffer = key;
+                } else {
+                    plant.keypadBuffer += key;
+                }
+                document.getElementById('lcd-keypad-display').textContent = plant.keypadBuffer;
+            } else if (key === 'CLR') {
+                plant.keypadBuffer = '';
+                document.getElementById('lcd-keypad-display').textContent = '--';
+            } else if (key === 'INC') {
+                let current = parseFloat(plant.keypadBuffer || plant.targetTemp);
+                current = Math.min(MAX_SET_TEMP, current + 1);
+                plant.keypadBuffer = String(Math.round(current));
+                document.getElementById('lcd-keypad-display').textContent = plant.keypadBuffer;
+            } else if (key === 'DEC') {
+                let current = parseFloat(plant.keypadBuffer || plant.targetTemp);
+                current = Math.max(MIN_SET_TEMP, current - 1);
+                plant.keypadBuffer = String(Math.round(current));
+                document.getElementById('lcd-keypad-display').textContent = plant.keypadBuffer;
+            } else if (key === 'STOP') {
+                emergencyStop();
+            } else if (key === 'OK') {
+                let parsed = parseFloat(plant.keypadBuffer);
+                if (isNaN(parsed)) {
+                    showToast('Enter a valid temperature (25°C - 50°C)');
+                    return;
+                }
+                startBathPreparation(parsed);
+            }
+        }
+
+        // --- Closed-Loop Thermal Mixing Setpoint Calculation ---
+        function startBathPreparation(requestedTemp) {
+            // Clamp to hardware safety limits
+            let clampedTemp = requestedTemp;
+            if (clampedTemp < MIN_SET_TEMP) {
+                clampedTemp = MIN_SET_TEMP;
+                showToast(`Clamped to minimum safe bath temp: ${MIN_SET_TEMP}°C`);
+            } else if (clampedTemp > MAX_SET_TEMP) {
+                clampedTemp = MAX_SET_TEMP;
+                showToast(`Anti-scald safety limiter clamped target to ${MAX_SET_TEMP}°C`);
+            }
+
+            plant.targetTemp = clampedTemp;
+            plant.keypadBuffer = String(Math.round(clampedTemp));
+            document.getElementById('lcd-keypad-display').textContent = plant.keypadBuffer;
+
+            const warnEl = document.getElementById('lcd-scald-warn');
+            if (clampedTemp >= SCALD_WARN_TEMP) {
+                warnEl.textContent = `⚠ HIGH TEMP SET: ${clampedTemp.toFixed(1)}°C`;
+                warnEl.className = 'text-[10px] text-amber-400 font-bold mt-0.5';
+            } else {
+                warnEl.textContent = `ACTIVE TARGET: ${clampedTemp.toFixed(1)}°C`;
+                warnEl.className = 'text-[10px] text-emerald-400/80 mt-0.5';
+            }
+
+            // Close shower outlet during mixing preparation
+            plant.v2Open = false;
+
+            // Check if lower tank already has enough water & needs cooling or heating
+            const desiredTotalVol = Math.max(plant.targetBatchVol, plant.lowerVol + 5);
+            const T_hot = plant.upperTemp;
+            const T_cold = plant.coldSupplyTemp;
+            const T_set = plant.targetTemp;
+
+            logSerial(`User requested T_set = ${T_set.toFixed(1)}°C | Upper Tank = ${T_hot.toFixed(1)}°C | Mains = ${T_cold.toFixed(1)}°C`, 'ACT');
+
+            // Case 1: Upper Solar Tank is hotter than Target Bath Temperature -> Proportional Hot + Cold Mixing!
+            if (T_hot > T_set + 0.5) {
+                // Energy balance to reach T_set at desiredTotalVol taking existing lowerTank energy into account:
+                // (V0*T0 + V_hot*T_hot + V_cold*T_cold) = V_target * T_set
+                // where V_cold = V_target - V0 - V_hot
+                const V0 = plant.lowerVol;
+                const T0 = plant.lowerTemp;
+                const numerator = desiredTotalVol * (T_set - T_cold) - V0 * (T0 - T_cold);
+                const denominator = (T_hot - T_cold);
+                let requiredHot = denominator > 0 ? (numerator / denominator) : 0;
+
+                // Clamp requiredHot within physical limits
+                const maxAvailableHot = Math.max(0, plant.upperVol - 5); // leave 5L heel
+                requiredHot = Math.max(0, Math.min(requiredHot, maxAvailableHot, desiredTotalVol - V0));
+
+                plant.targetHotVolToAdd = requiredHot;
+                plant.hotAddedSoFar = 0;
+
+                if (requiredHot > 0.5) {
+                    plant.fsmState = 'DOSING_HOT';
+                    plant.v1Open = true;
+                    plant.v3Open = false;
+                    plant.mixerOn = true;
+                    logSerial(`T_upper (${T_hot.toFixed(1)}°C) > T_set (${T_set.toFixed(1)}°C). Opening V1 to dose ${requiredHot.toFixed(1)}L hot water.`, 'ACT');
+                } else {
+                    // Lower tank is already too hot! Directly temper with Cold Water (V3)
+                    plant.fsmState = 'TEMPERING_COLD';
+                    plant.v1Open = false;
+                    plant.v3Open = true;
+                    plant.mixerOn = true;
+                    logSerial(`Lower tank warm (${T0.toFixed(1)}°C). Opening V3 cold water to temper down to ${T_set.toFixed(1)}°C.`, 'ACT');
+                }
+            }
+            // Case 2: Upper Solar Tank is cooler or equal to T_set (e.g., cloudy/night) -> Deliver max solar warm water directly
+            else {
+                const maxAvailableHot = Math.max(0, plant.upperVol - 5);
+                const needed = Math.min(maxAvailableHot, Math.max(0, desiredTotalVol - plant.lowerVol));
+                plant.targetHotVolToAdd = needed;
+                plant.hotAddedSoFar = 0;
+                plant.fsmState = 'DOSING_HOT';
+                plant.v1Open = true;
+                plant.v3Open = false;
+                plant.mixerOn = true;
+                logSerial(`Solar tank (${T_hot.toFixed(1)}°C) <= T_set (${T_set.toFixed(1)}°C). Bypassing cold dilution (V3 CLOSED).`, 'WARN');
+                showToast(`Solar tank is ${T_hot.toFixed(1)}°C (below ${T_set}°C). Supplying warm solar water directly.`);
+            }
+
+            renderUI();
+        }
+
+        function toggleShowerManual() {
+            if (plant.v2Open) {
+                plant.v2Open = false;
+                if (plant.fsmState === 'SHOWERING') {
+                    plant.fsmState = 'READY_SHOWER';
+                }
+                logSerial('Shower valve V2 CLOSED by user.', 'INFO');
+            } else {
+                if (plant.lowerVol <= 1.5) {
+                    showToast('Lower tank is empty! Press SET / START BATH first.');
+                    return;
+                }
+                // Close inlet valves if user manually opens shower
+                plant.v1Open = false;
+                plant.v3Open = false;
+                plant.mixerOn = false;
+                plant.v2Open = true;
+                plant.fsmState = 'SHOWERING';
+                logSerial(`Shower valve V2 OPENED. Delivering bath water at ${plant.lowerTemp.toFixed(1)}°C.`, 'READY');
+            }
+            renderUI();
+        }
+
+        function manualValveHint(valveName) {
+            showToast(`Solenoid ${valveName} is automatically controlled by the Embedded MCU during bath prep.`);
+        }
+
+        // --- Physics & Closed-Loop Control Step (Runs every 100ms) ---
+        function simulationStep(dtBase) {
+            const dt = dtBase * plant.simSpeed;
+            plant.elapsedSeconds += dt;
+
+            // 1. Solar Collector Heating Physics on Upper Tank
+            // Q_solar = Irradiance * Area * Efficiency -> raises Upper Tank temp up to ~84°C
+            if (plant.solarIrradiance > 0 && plant.upperVol > 5) {
+                const maxSolarTemp = 84.0;
+                if (plant.upperTemp < maxSolarTemp) {
+                    // Heating rate scales with irradiance and inversely with water mass
+                    const heatGain = (plant.solarIrradiance / 1000.0) * 0.42 * (120 / Math.max(40, plant.upperVol)) * dt;
+                    plant.upperTemp = Math.min(maxSolarTemp, plant.upperTemp + heatGain);
+                }
+            } else {
+                // Slight ambient cooling when night (0 W/m2)
+                if (plant.upperTemp > plant.coldSupplyTemp + 2) {
+                    plant.upperTemp -= 0.015 * dt;
+                }
+            }
+
+            // 2. Valve V1 Flow: Upper Solar Tank -> Lower Mixing Tank
+            if (plant.v1Open) {
+                if (plant.upperVol > 4.0 && plant.lowerVol < LOWER_MAX_VOL - 1) {
+                    const dV = Math.min(FLOW_RATE_V1 * (plant.sensorFlowRate / 4.2) * dt, plant.upperVol - 4.0, LOWER_MAX_VOL - plant.lowerVol);
+                    // Thermal mixing energy balance in Lower Tank
+                    const totalEnergy = (plant.lowerVol * plant.lowerTemp) + (dV * plant.upperTemp);
+                    plant.lowerVol += dV;
+                    plant.lowerTemp = totalEnergy / plant.lowerVol;
+                    plant.mixedTemp = plant.lowerTemp;
+                    plant.upperVol -= dV;
+                    plant.hotAddedSoFar += dV;
+                } else {
+                    plant.v1Open = false;
+                    logSerial('Upper tank reserve limit reached; V1 closed.', 'WARN');
+                }
+            }
+
+            // 3. Valve V3 Flow: Mains Cold Water Supply -> Lower Mixing Tank
+            if (plant.v3Open) {
+                if (plant.lowerVol < LOWER_MAX_VOL - 0.5) {
+                    const dV = Math.min(FLOW_RATE_V3 * (plant.sensorFlowRate / 4.2) * dt, LOWER_MAX_VOL - plant.lowerVol);
+                    const totalEnergy = (plant.lowerVol * plant.lowerTemp) + (dV * plant.coldSupplyTemp);
+                    plant.lowerVol += dV;
+                    plant.lowerTemp = totalEnergy / plant.lowerVol;
+                    plant.mixedTemp = plant.lowerTemp;
+                } else {
+                    plant.v3Open = false;
+                    logSerial('Lower tank max capacity reached; V3 closed.', 'WARN');
+                }
+            }
+
+            // 4. Valve V2 Flow: Lower Mixing Tank -> Shower Head Drain
+            if (plant.v2Open) {
+                if (plant.lowerVol > 1.0) {
+                    const dV = Math.min(FLOW_RATE_V2 * (plant.sensorFlowRate / 4.2) * dt, plant.lowerVol - 1.0);
+                    plant.lowerVol -= dV;
+                } else {
+                    plant.v2Open = false;
+                    plant.fsmState = 'IDLE';
+                    logSerial('Bath batch completed (Lower tank drained). Valve V2 closed.', 'INFO');
+                    showToast('Bath complete! Shower valve V2 automatically closed.');
+                }
+            }
+
+            // 5. Embedded Microcontroller Closed-Loop State Machine
+            switch (plant.fsmState) {
+                case 'DOSING_HOT':
+                    if (plant.hotAddedSoFar >= plant.targetHotVolToAdd - 0.1 || plant.upperVol <= 4.5) {
+                        plant.v1Open = false;
+                        // Check if we now need cold water tempering via V3
+                        if (plant.mixedTemp > plant.targetTemp + 0.4 && plant.lowerVol < LOWER_MAX_VOL - 1) {
+                            plant.fsmState = 'TEMPERING_COLD';
+                            plant.v3Open = true;
+                            plant.mixerOn = true;
+                            logSerial(`Hot dosing done (${plant.lowerTemp.toFixed(1)}°C). Opening V3 cold water to reach ${plant.targetTemp.toFixed(1)}°C...`, 'ACT');
+                        } else {
+                            plant.fsmState = 'STABILIZING';
+                            plant.stabilizeTimer = 1.5;
+                            logSerial('Hot dosing complete. Stabilizing thermal uniformity...', 'ACT');
+                        }
+                    }
+                    break;
+
+                case 'TEMPERING_COLD':
+                    // Continuously compute exact cold water needed or close when targetTemp is achieved
+                    if (plant.mixedTemp <= plant.targetTemp + 0.25 || plant.lowerVol >= LOWER_MAX_VOL - 1) {
+                        plant.v3Open = false;
+                        plant.fsmState = 'STABILIZING';
+                        plant.stabilizeTimer = 1.8;
+                        logSerial(`Target temperature ${plant.lowerTemp.toFixed(1)}°C achieved! V3 closed; final impeller homogenization...`, 'ACT');
+                    }
+                    break;
+
+                case 'STABILIZING':
+                    plant.mixerOn = true;
+                    plant.stabilizeTimer -= dt;
+                    if (plant.stabilizeTimer <= 0) {
+                        plant.mixerOn = false;
+                        plant.v1Open = false;
+                        plant.v3Open = false;
+                        // Automatically open V2 Shower Valve so user immediately gets ready bath water
+                        plant.v2Open = true;
+                        plant.fsmState = 'SHOWERING';
+                        logSerial(`READY TO BATH! Mixed ${plant.lowerVol.toFixed(1)}L @ ${plant.lowerTemp.toFixed(1)}°C. Shower Valve V2 OPENED.`, 'READY');
+                        showToast(`Bath Ready at ${plant.lowerTemp.toFixed(1)}°C! Shower Valve V2 is now OPEN.`);
+                    }
+                    break;
+
+                default:
+                    break;
+            }
+
+            renderUI();
+        }
+
+        // --- Helper: Map Temperature (°C) to Thermal RGB Color ---
+        function tempToColor(temp) {
+            // 15°C = Cool Sky Blue (#0284c7), 38°C = Warm Emerald/Amber (#10b981 / #f59e0b), 75°C+ = Deep Red/Orange (#ef4444)
+            if (temp <= 24) return { top: '#38bdf8', bot: '#0284c7', text: '#38bdf8' };
+            if (temp <= 34) return { top: '#2dd4bf', bot: '#0d9488', text: '#2dd4bf' };
+            if (temp <= 41) return { top: '#34d399', bot: '#059669', text: '#34d399' };
+            if (temp <= 50) return { top: '#fbbf24', bot: '#d97706', text: '#fbbf24' };
+            return { top: '#fb923c', bot: '#dc2626', text: '#fb923c' };
+        }
+
+        // --- Render Digital Twin SVG & HMI Displays ---
+        function renderUI() {
+            const liveUpper = document.getElementById('live-sensor-upper');
+            if (liveUpper) {
+                liveUpper.textContent = `${plant.upperTemp.toFixed(1)}°C`;
+                document.getElementById('live-sensor-lower').textContent = `${plant.lowerTemp.toFixed(1)}°C`;
+                document.getElementById('live-sensor-mixed').textContent = `${plant.mixedTemp.toFixed(1)}°C`;
+                const levelPct = Math.max(0, Math.min(100, plant.upperVol / UPPER_MAX_VOL * 100));
+                document.getElementById('live-sensor-level').textContent = `${levelPct.toFixed(0)}%`;
+            }
+            // 1. Update Upper Tank Visuals
+            const upperPct = Math.max(0, Math.min(100, (plant.upperVol / UPPER_MAX_VOL) * 100));
+            const upperWaterHeight = (upperPct / 100) * 74;
+            const upperWaterY = 112 - upperWaterHeight;
+            const uRect = document.getElementById('upper-water-rect');
+            const uLine = document.getElementById('upper-water-line');
+            uRect.setAttribute('y', upperWaterY.toFixed(1));
+            uRect.setAttribute('height', upperWaterHeight.toFixed(1));
+            uLine.setAttribute('y1', upperWaterY.toFixed(1));
+            uLine.setAttribute('y2', upperWaterY.toFixed(1));
+
+            const uColors = tempToColor(plant.upperTemp);
+            document.getElementById('upper-grad-top').setAttribute('stop-color', uColors.top);
+            document.getElementById('upper-grad-bot').setAttribute('stop-color', uColors.bot);
+
+            document.getElementById('svg-upper-temp').textContent = `T₁: ${plant.upperTemp.toFixed(1)}°C`;
+            document.getElementById('svg-upper-temp').setAttribute('fill', uColors.text);
+            document.getElementById('svg-upper-vol').textContent = `L₁: ${plant.upperVol.toFixed(1)}L (${Math.round(upperPct)}%)`;
+
+            // 2. Update Lower Mixing Tank Visuals
+            const lowerPct = Math.max(0, Math.min(100, (plant.lowerVol / LOWER_MAX_VOL) * 100));
+            const lowerWaterHeight = (lowerPct / 100) * 165;
+            const lowerWaterY = 420 - lowerWaterHeight;
+            const lRect = document.getElementById('lower-water-rect');
+            const lLine = document.getElementById('lower-water-line');
+            lRect.setAttribute('y', lowerWaterY.toFixed(1));
+            lRect.setAttribute('height', lowerWaterHeight.toFixed(1));
+            lLine.setAttribute('y1', lowerWaterY.toFixed(1));
+            lLine.setAttribute('y2', lowerWaterY.toFixed(1));
+
+            const lColors = tempToColor(plant.lowerTemp);
+            document.getElementById('lower-grad-top').setAttribute('stop-color', lColors.top);
+            document.getElementById('lower-grad-bot').setAttribute('stop-color', lColors.bot);
+
+            document.getElementById('svg-lower-temp').textContent = `T₂: ${plant.lowerTemp.toFixed(1)}°C`;
+            document.getElementById('svg-lower-temp').setAttribute('fill', lColors.text);
+            document.getElementById('svg-lower-vol').textContent = `L₂: ${plant.lowerVol.toFixed(1)}L (${Math.round(lowerPct)}%)`;
+
+            // 3. Update Telemetry Table (Matching the Sketch's Upper/Lower Tank L | t° Table)
+            document.getElementById('tbl-upper-l').textContent = `${plant.upperVol.toFixed(1)}L`;
+            document.getElementById('tbl-upper-t').textContent = `${plant.upperTemp.toFixed(1)}°`;
+            document.getElementById('tbl-lower-l').textContent = `${plant.lowerVol.toFixed(1)}L`;
+            document.getElementById('tbl-lower-t').textContent = `${plant.lowerTemp.toFixed(1)}°`;
+
+            // 4. Update Valves & Pipe Flow Animations
+            updateValveVisual('v1', plant.v1Open, '#f97316');
+            updateValveVisual('v3', plant.v3Open, '#38bdf8');
+            updateValveVisual('v2', plant.v2Open, '#34d399');
+
+            // 5. Update Mixer Impeller Rotation
+            const blades = document.getElementById('impeller-blades');
+            const motorLed = document.getElementById('mixer-motor-led');
+            if (plant.mixerOn) {
+                blades.classList.add('impeller-spinning');
+                motorLed.setAttribute('fill', '#10b981');
+            } else {
+                blades.classList.remove('impeller-spinning');
+                motorLed.setAttribute('fill', '#64748b');
+            }
+
+            // 6. Update Shower Spray & Button
+            const spray = document.getElementById('shower-spray');
+            const showerTag = document.getElementById('shower-temp-tag');
+            const showerBtn = document.getElementById('shower-toggle-btn');
+            if (plant.v2Open) {
+                spray.setAttribute('opacity', '1');
+                showerTag.textContent = `${plant.mixedTemp.toFixed(1)}°C`;
+                showerTag.setAttribute('fill', '#34d399');
+                showerBtn.textContent = 'CLOSE V2 SHOWER';
+                showerBtn.className = 'px-4 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 text-xs font-mono-tech font-bold text-emerald-300 transition';
+            } else {
+                spray.setAttribute('opacity', '0');
+                showerTag.textContent = 'OFF';
+                showerTag.setAttribute('fill', '#64748b');
+                showerBtn.textContent = 'OPEN V2 SHOWER';
+                showerBtn.className = 'px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-mono-tech font-bold text-slate-300 transition';
+            }
+
+            // 7. Update Embedded OLED Screen & Status Badges
+            document.getElementById('lcd-phase').textContent = `STATE: ${plant.fsmState}`;
+            const mins = String(Math.floor(plant.elapsedSeconds / 60)).padStart(2, '0');
+            const secs = String(Math.floor(plant.elapsedSeconds % 60)).padStart(2, '0');
+            document.getElementById('lcd-clock').textContent = `${mins}:${secs}`;
+
+            document.getElementById('lcd-lower-temp').textContent = plant.lowerTemp.toFixed(1);
+            document.getElementById('lcd-progress-text').textContent = `VOL: ${plant.lowerVol.toFixed(1)} / ${plant.targetBatchVol.toFixed(0)} L`;
+
+            updateOledBadge('badge-v1', 'badge-v1-state', plant.v1Open, 'amber');
+            updateOledBadge('badge-v3', 'badge-v3-state', plant.v3Open, 'sky');
+            updateOledBadge('badge-mix', 'badge-mix-state', plant.mixerOn, 'purple');
+            updateOledBadge('badge-v2', 'badge-v2-state', plant.v2Open, 'emerald');
+
+            // 8. Top Ready Badge
+            const readyBadge = document.getElementById('ready-badge');
+            const readyDot = document.getElementById('ready-dot');
+            const readyText = document.getElementById('ready-text');
+
+            if (plant.fsmState === 'SHOWERING' || plant.fsmState === 'READY_SHOWER') {
+                readyBadge.className = 'px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/50 text-xs font-mono-tech font-bold text-emerald-300 flex items-center gap-2 transition-all';
+                readyDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping';
+                readyText.textContent = `READY TO BATH (${plant.lowerTemp.toFixed(1)}°C)`;
+            } else if (plant.fsmState === 'DOSING_HOT' || plant.fsmState === 'TEMPERING_COLD' || plant.fsmState === 'STABILIZING') {
+                readyBadge.className = 'px-3 py-1 rounded-full bg-amber-500/20 border border-amber-500/50 text-xs font-mono-tech font-bold text-amber-300 flex items-center gap-2 transition-all';
+                readyDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse';
+                readyText.textContent = 'PREPARING & MIXING...';
+            } else {
+                readyBadge.className = 'px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs font-mono-tech text-slate-400 flex items-center gap-2 transition-all';
+                readyDot.className = 'w-2.5 h-2.5 rounded-full bg-slate-600';
+                readyText.textContent = 'STANDBY';
+            }
+                    renderHomeDashboard();
+        }
+
+        function updateValveVisual(idPrefix, isOpen, activeColor) {
+            const box = document.getElementById(`${idPrefix}-box`);
+            const bowtie = document.getElementById(`${idPrefix}-bowtie`);
+            const statusText = document.getElementById(`${idPrefix}-status-svg`);
+            const flowPath = document.getElementById(`flow-${idPrefix}`);
+
+            if (isOpen) {
+                box.setAttribute('stroke', activeColor);
+                bowtie.setAttribute('fill', activeColor);
+                statusText.textContent = 'OPEN';
+                statusText.setAttribute('fill', activeColor);
+                flowPath.setAttribute('opacity', '0.95');
+                flowPath.classList.add('pipe-flow-active');
+            } else {
+                box.setAttribute('stroke', '#94a3b8');
+                bowtie.setAttribute('fill', '#64748b');
+                statusText.textContent = 'CLOSED';
+                statusText.setAttribute('fill', '#94a3b8');
+                flowPath.setAttribute('opacity', '0');
+                flowPath.classList.remove('pipe-flow-active');
+            }
+        }
+
+        function updateOledBadge(boxId, stateId, isActive, color) {
+            const box = document.getElementById(boxId);
+            const st = document.getElementById(stateId);
+            if (isActive) {
+                box.className = `py-1 px-1.5 rounded bg-${color}-500/20 border border-${color}-400 text-${color}-300 font-bold`;
+                st.textContent = 'ON';
+            } else {
+                box.className = 'py-1 px-1.5 rounded bg-slate-900/90 border border-slate-700 text-slate-400';
+                st.textContent = 'OFF';
+            }
+        }
+
+        // --- Netlify + Google Sheets synchronization layer ---
+        const HOSTED_SYNC_ENDPOINT = 'https://zippy-dieffenbachia-e59577.netlify.app/.netlify/functions/sync';
+        const SYNC_ENDPOINT = (location.protocol === 'file:' || ['localhost', '127.0.0.1'].includes(location.hostname)) ? HOSTED_SYNC_ENDPOINT : '/.netlify/functions/sync';
+        let syncRole = 'local'; // local | master | monitor
+        let cloudMasterId = null;
+        let lastPublishedAt = 0;
+        let lastRemoteUpdatedAt = '';
+        let lastSyncError = '';
+        let lastCommandPollAt = 0;
+
+        function setCloudStatus(role, message, online = true) {
+            const dot = document.getElementById('cloud-status-dot');
+            const roleEl = document.getElementById('cloud-role');
+            const textEl = document.getElementById('cloud-status-text');
+            const masterBtn = document.getElementById('cloud-master-btn');
+            const releaseBtn = document.getElementById('cloud-release-btn');
+            syncRole = role;
+            roleEl.textContent = role === 'master' ? 'CLOUD MASTER' : role === 'monitor' ? 'REMOTE MONITOR' : 'LOCAL MODE';
+            roleEl.className = `text-[10px] font-mono-tech uppercase rounded-full px-2 py-0.5 border ${role === 'master' ? 'border-emerald-500/50 text-emerald-300' : role === 'monitor' ? 'border-cyan-500/50 text-cyan-300' : 'border-slate-600 text-slate-300'}`;
+            dot.className = `w-2.5 h-2.5 rounded-full ${online ? (role === 'master' ? 'bg-emerald-400' : role === 'monitor' ? 'bg-cyan-400' : 'bg-slate-500') : 'bg-rose-500'}`;
+            textEl.textContent = message;
+            masterBtn.classList.toggle('hidden', role === 'master');
+            releaseBtn.classList.toggle('hidden', role !== 'master');
+        }
+
+        async function syncRequest(method, body = null, query = '') {
+            const headers = { 'Content-Type': 'application/json' };
+            const response = await fetch(`${SYNC_ENDPOINT}${query}`, {
+                method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store'
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || `Cloud request failed (${response.status}).`);
+            return data;
+        }
+
+        function snapshotPlant() {
+            return { ...plant };
+        }
+
+        function applyRemoteState(state) {
+            if (!state || typeof state !== 'object') return;
+            Object.assign(plant, state);
+            document.getElementById('irradiance-slider').value = plant.solarIrradiance;
+            document.getElementById('cold-temp-slider').value = plant.coldSupplyTemp;
+            document.getElementById('batch-vol-slider').value = plant.targetBatchVol;
+            const sensorUpper = document.getElementById('sensor-upper-temp');
+            if (sensorUpper) {
+                sensorUpper.value = plant.upperTemp;
+                document.getElementById('sensor-lower-temp').value = plant.lowerTemp;
+                document.getElementById('sensor-mixed-temp').value = plant.mixedTemp ?? plant.lowerTemp;
+                document.getElementById('sensor-flow-rate').value = plant.sensorFlowRate ?? 4.2;
+                document.getElementById('sensor-water-level').value = Math.round(plant.upperVol / UPPER_MAX_VOL * 100);
+                document.getElementById('sensor-water-level-value').textContent = `${Math.round(plant.upperVol / UPPER_MAX_VOL * 100)}%`;
+            }
+            document.getElementById('irradiance-val').textContent = `${plant.solarIrradiance} W/m²`;
+            document.getElementById('cold-temp-val').textContent = `${plant.coldSupplyTemp.toFixed(1)}°C`;
+            document.getElementById('batch-vol-val').textContent = `${plant.targetBatchVol} L`;
+            document.getElementById('svg-cold-temp').textContent = `T_in: ${plant.coldSupplyTemp.toFixed(1)}°C`;
+            document.getElementById('sun-watt-label').textContent = `${plant.solarIrradiance} W/m²`;
+            renderUI();
+        }
+
+        async function enableCloudMaster() {
+            cloudMasterId = (crypto.randomUUID ? crypto.randomUUID() : `master-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+            try {
+                const result = await syncRequest('POST', { action: 'claim', masterId: cloudMasterId });
+                if (result.state && Object.keys(result.state).length) applyRemoteState(result.state);
+                setCloudStatus('master', 'Connected. This device is running the shared simulation and publishing data to Google Sheets.');
+                logSerial('Cloud simulation master session acquired.', 'READY');
+            } catch (error) {
+                cloudMasterId = null;
+                setCloudStatus('local', error.message, false);
+                showToast(error.message);
+            }
+        }
+
+        async function releaseCloudMaster() {
+            if (!cloudMasterId) return;
+            try { await syncRequest('POST', { action: 'release', masterId: cloudMasterId }); } catch (_) {}
+            cloudMasterId = null;
+            setCloudStatus('local', 'Cloud master released. This browser is running locally.');
+        }
+
+        async function publishCloudSnapshot() {
+            if (syncRole !== 'master' || !cloudMasterId || !navigator.onLine) return;
+            try {
+                const queue = readCloudQueue();
+                await syncRequest('POST', {
+                    action: 'publish', masterId: cloudMasterId,
+                    state: snapshotPlant(),
+                    events: queue.events
+                });
+                localStorage.setItem(CLOUD_QUEUE_KEY, '{"events":[]}');
+                lastPublishedAt = Date.now();
+                setCloudStatus('master', 'Connected. State snapshots and queued events saved to Google Sheets.');
+                document.getElementById('cloud-updated').textContent = `Last published: ${new Date().toLocaleTimeString()}`;
+            } catch (error) {
+                lastSyncError = error.message;
+                setCloudStatus('master', `Sync issue: ${error.message}. Simulation continues locally.`, false);
+                if (error.message.includes('lease')) {
+                    cloudMasterId = null;
+                            setCloudStatus('local', 'Master lease was lost. Re-enable cloud master to publish again.', false);
+                }
+            }
+        }
+
+        async function processRemoteCommands(commands = []) {
+            if (syncRole !== 'master' || !cloudMasterId || !Array.isArray(commands)) return;
+            for (const command of commands) {
+                try {
+                    if (command.type === 'HOME_WATER_REQUEST') {
+                        const t = Number(command.payload?.requestedTemp);
+                        const v = Number(command.payload?.requestedVolume);
+                        if (Number.isFinite(t) && t >= MIN_SET_TEMP && t <= MAX_SET_TEMP && Number.isFinite(v) && v >= 5 && v <= LOWER_MAX_VOL) {
+                            plant.targetBatchVol = v;
+                            plant.homeRequest = { id: command.id, requestedTemp: t, requestedVolume: v, status: 'PREPARING', createdAt: command.createdAt || new Date().toISOString() };
+                            homeRequest = plant.homeRequest;
+                            startBathPreparation(t);
+                            queueCloudEvent('HOME_WATER_REQUEST', plant.homeRequest);
+                            logSerial(`REMOTE HOME REQUEST: ${v}L at ${t}°C.`, 'ACT');
+                        }
+                    } else if (command.type === 'HOME_REQUEST_CANCELLED') {
+                        if (homeRequest && homeRequest.id === command.payload?.requestId) {
+                            homeRequest.status = 'CANCELLED';
+                            if (plant.homeRequest) plant.homeRequest.status = 'CANCELLED';
+                            emergencyStop();
+                            queueCloudEvent('HOME_REQUEST_CANCELLED', homeRequest);
+                        }
+                    }
+                    await syncRequest('POST', { action: 'ackCommand', masterId: cloudMasterId, commandId: command.id });
+                    renderHomeDashboard();
+                } catch (error) { console.warn('Remote command processing failed:', error); }
+            }
+        }
+
+        async function pollCloudState() {
+            if (!navigator.onLine) {
+                if (syncRole === 'monitor') setCloudStatus('monitor', 'Offline. Showing the last received simulation snapshot.', false);
+                return;
+            }
+            try {
+                const remote = await syncRequest('GET', null, '?action=state');
+                if (remote.masterId && remote.leaseUntil > Date.now() && remote.masterId !== cloudMasterId) {
+                    if (syncRole !== 'monitor') setCloudStatus('monitor', 'Connected to the active master. This device is viewing the shared simulation.');
+                    if (remote.state && remote.updatedAt !== lastRemoteUpdatedAt) {
+                        applyRemoteState(remote.state);
+                        lastRemoteUpdatedAt = remote.updatedAt;
+                        document.getElementById('cloud-updated').textContent = `Master update: ${new Date(remote.updatedAt).toLocaleTimeString()}`;
+                    }
+                } else if (syncRole === 'monitor' && (!remote.masterId || remote.leaseUntil <= Date.now())) {
+                    setCloudStatus('local', 'The cloud master is offline or its lease expired. This browser is in local mode.');
+                }
+                if (syncRole === 'master' && cloudMasterId && Date.now() - lastCommandPollAt > 1800) {
+                    lastCommandPollAt = Date.now();
+                    const pending = await syncRequest('GET', null, `?action=commands&masterId=${encodeURIComponent(cloudMasterId)}`);
+                    await processRemoteCommands(pending.commands || []);
+                }
+            } catch (error) {
+                if (syncRole === 'monitor') setCloudStatus('monitor', `Cannot reach cloud service: ${error.message}`, false);
+            }
+        }
+
+        // View-only clients cannot alter the authoritative simulation.
+        document.addEventListener('click', (event) => {
+            if (syncRole !== 'monitor') return;
+            if (event.target.closest('#cloud-sync-panel')) return;
+            if (event.target.closest('button')) {
+                event.preventDefault(); event.stopImmediatePropagation();
+                showToast('This device is monitoring the master simulation. Controls are available on the master device.');
+            }
+        }, true);
+        document.addEventListener('input', (event) => {
+            if (syncRole === 'monitor' && event.target.matches('input[type="range"]')) {
+                event.preventDefault(); event.stopImmediatePropagation();
+                showToast('This device is in monitor mode. Change settings on the master device.');
+            }
+        }, true);
+        document.getElementById('sensor-water-level')?.addEventListener('input', (event) => {
+            document.getElementById('sensor-water-level-value').textContent = `${event.target.value}%`;
+        });
+        window.addEventListener('online', () => pollCloudState());
+        window.addEventListener('offline', () => setCloudStatus(syncRole, 'Network unavailable. Local simulation continues; cloud sync will retry.', false));
+
+
+        // ---------------------------------------------------------------------
+        // Dual-role interface: Monitor + Home User
+        // The original plant/controller remains the single simulation engine.
+        // ---------------------------------------------------------------------
+        let activeDashboard = 'monitor';
+        let homeKeypadTarget = 'temperature';
+        let homeTempBuffer = '38';
+        let homeVolumeBuffer = '45';
+        let homeRequest = null;
+
+        function switchDashboard(view) {
+            activeDashboard = view === 'home' ? 'home' : 'monitor';
+            document.getElementById('home-view').classList.toggle('hidden', activeDashboard !== 'home');
+            document.getElementById('monitor-view').classList.toggle('hidden', activeDashboard !== 'monitor');
+            document.getElementById('role-monitor-btn').classList.toggle('active', activeDashboard === 'monitor');
+            document.getElementById('role-home-btn').classList.toggle('active', activeDashboard === 'home');
+            renderHomeDashboard();
+        }
+
+        function homeSelectTarget(target) {
+            homeKeypadTarget = target === 'volume' ? 'volume' : 'temperature';
+            document.getElementById('home-edit-temp').className = homeKeypadTarget === 'temperature'
+                ? 'rounded-xl border border-emerald-400/50 bg-emerald-400/10 p-3 text-left'
+                : 'rounded-xl border border-slate-700 bg-slate-950 p-3 text-left';
+            document.getElementById('home-edit-volume').className = homeKeypadTarget === 'volume'
+                ? 'rounded-xl border border-emerald-400/50 bg-emerald-400/10 p-3 text-left'
+                : 'rounded-xl border border-slate-700 bg-slate-950 p-3 text-left';
+            document.getElementById('home-keypad-target').textContent =
+                homeKeypadTarget === 'temperature' ? 'EDITING TEMPERATURE' : 'EDITING WATER VOLUME';
+        }
+
+        function homePressKey(key) {
+            let value = homeKeypadTarget === 'temperature' ? homeTempBuffer : homeVolumeBuffer;
+            const maxLength = homeKeypadTarget === 'temperature' ? 2 : 3;
+            if (/^\d$/.test(key)) {
+                value = value.length >= maxLength ? key : value + key;
+            } else if (key === 'CLR') {
+                value = '';
+            } else if (key === 'DEL') {
+                value = value.slice(0, -1);
+            } else if (key === 'INC' || key === 'DEC') {
+                const current = Number(value || (homeKeypadTarget === 'temperature' ? 38 : 45));
+                const min = homeKeypadTarget === 'temperature' ? 25 : 5;
+                const max = homeKeypadTarget === 'temperature' ? 50 : 80;
+                value = String(Math.max(min, Math.min(max, current + (key === 'INC' ? 1 : -1))));
+            }
+            if (homeKeypadTarget === 'temperature') homeTempBuffer = value;
+            else homeVolumeBuffer = value;
+            renderHomeDashboard();
+        }
+
+        function homeSubmitRequest() {
+            const requestedTemp = Number(homeTempBuffer);
+            const requestedVolume = Number(homeVolumeBuffer);
+            if (!Number.isFinite(requestedTemp) || requestedTemp < MIN_SET_TEMP || requestedTemp > MAX_SET_TEMP) {
+                showToast(`Choose a temperature from ${MIN_SET_TEMP}°C to ${MAX_SET_TEMP}°C.`);
+                homeSelectTarget('temperature');
+                return;
+            }
+            if (!Number.isFinite(requestedVolume) || requestedVolume < 5 || requestedVolume > LOWER_MAX_VOL) {
+                showToast(`Choose a water volume from 5L to ${LOWER_MAX_VOL}L.`);
+                homeSelectTarget('volume');
+                return;
+            }
+            const requestId = (crypto.randomUUID ? crypto.randomUUID() : `req-${Date.now()}`);
+            const request = { id: requestId, requestedTemp, requestedVolume, status: 'QUEUED', createdAt: new Date().toISOString() };
+            if (syncRole === 'master' || syncRole === 'local') {
+                plant.targetBatchVol = requestedVolume;
+                plant.homeRequest = { ...request, status: 'PREPARING' };
+                homeRequest = plant.homeRequest;
+                queueCloudEvent('HOME_WATER_REQUEST', plant.homeRequest);
+                queueCloudEvent('PARAMETER_CHANGE', { parameter: 'targetBatchVol', value: requestedVolume, source: 'home-keypad' });
+                logSerial(`HOME USER REQUEST: ${requestedVolume}L at ${requestedTemp}°C.`, 'ACT');
+                startBathPreparation(requestedTemp);
+                renderHomeDashboard();
+                showToast('Request submitted to the local/master simulation.');
+            } else {
+                homeRequest = request;
+                renderHomeDashboard();
+                syncRequest('POST', { action: 'command', type: 'HOME_WATER_REQUEST', commandId: requestId, payload: { requestedTemp, requestedVolume } })
+                    .then(() => { homeRequest.status = 'QUEUED'; renderHomeDashboard(); showToast('Request sent to the home system. Waiting for monitor/master.'); })
+                    .catch(error => { homeRequest.status = 'FAILED'; renderHomeDashboard(); showToast(`Request could not be sent: ${error.message}`); });
+            }
+        }
+
+        function homeCancelRequest() {
+            if (homeRequest && ['PREPARING','READY','DELIVERING'].includes(homeRequest.status)) {
+                homeRequest.status = 'CANCELLED';
+                if (plant.homeRequest) plant.homeRequest.status = 'CANCELLED';
+                if (syncRole === 'master' || syncRole === 'local') {
+                    emergencyStop();
+                    queueCloudEvent('HOME_REQUEST_CANCELLED', homeRequest);
+                } else {
+                    syncRequest('POST', { action: 'command', type: 'HOME_REQUEST_CANCELLED', payload: { requestId: homeRequest.id } })
+                        .catch(error => showToast(`Cancel request failed: ${error.message}`));
+                }
+                homeRequest.status = 'CANCELLED';
+                renderHomeDashboard();
+                showToast('Cancellation request submitted.');
+            } else {
+                homeTempBuffer = '38';
+                homeVolumeBuffer = '45';
+                renderHomeDashboard();
+                showToast('Keypad values cleared.');
+            }
+        }
+
+        function renderHomeDashboard() {
+            const byId = id => document.getElementById(id);
+            if (!byId('home-view')) return;
+            byId('home-temp-display').textContent = `${homeTempBuffer || '--'}°C`;
+            byId('home-volume-display').textContent = `${homeVolumeBuffer || '--'}L`;
+            byId('home-current-temp').textContent = `${(plant.mixedTemp ?? plant.lowerTemp).toFixed(1)}°C`;
+            byId('home-upper-temp').textContent = `${plant.upperTemp.toFixed(1)}°C`;
+            byId('home-upper-volume').textContent = `${plant.upperVol.toFixed(1)}L available`;
+            byId('home-lower-temp').textContent = `${plant.lowerTemp.toFixed(1)}°C`;
+            byId('home-lower-volume').textContent = `${plant.lowerVol.toFixed(1)}L in tank`;
+            byId('home-fsm-state').textContent = plant.fsmState;
+            byId('home-clock-state').textContent = plant.fsmState;
+            byId('home-delivery-state').textContent = plant.v2Open ? 'DELIVERING' : (plant.fsmState === 'READY_SHOWER' ? 'READY' : 'NOT STARTED');
+            if (homeRequest && homeRequest.status !== 'CANCELLED') {
+                if (plant.fsmState === 'READY_SHOWER') homeRequest.status = 'READY';
+                else if (plant.fsmState === 'SHOWERING' || plant.v2Open) homeRequest.status = 'DELIVERING';
+                else if (plant.fsmState === 'IDLE' && homeRequest.status === 'DELIVERING') homeRequest.status = 'COMPLETED';
+                if (plant.homeRequest) plant.homeRequest.status = homeRequest.status;
+            }
+            const status = homeRequest ? homeRequest.status : 'No request submitted';
+            byId('home-request-status').textContent = status;
+            byId('home-request-message').textContent = homeRequest
+                ? `${homeRequest.requestedVolume}L requested at ${homeRequest.requestedTemp}°C · ${new Date(homeRequest.createdAt).toLocaleTimeString()}`
+                : 'Enter your desired temperature and volume, then press ENTER.';
+        }
+
+        // --- Keyboard Support for Physical Number Keys ---
+        document.addEventListener('keydown', (e) => {
+            if (e.target.tagName === 'INPUT') return;
+            if (activeDashboard === 'home') {
+                if (e.key >= '0' && e.key <= '9') homePressKey(e.key);
+                if (e.key === 'Enter') homeSubmitRequest();
+                if (e.key === 'Backspace') homePressKey('DEL');
+                if (e.key === 'Escape') homePressKey('CLR');
+                return;
+            }
+            if (e.key >= '0' && e.key <= '9') pressKey(e.key);
+            if (e.key === 'Enter') pressKey('OK');
+            if (e.key === 'Backspace' || e.key === 'Escape') pressKey('CLR');
+        });
+
+        // --- Initialize Simulation on Window Load ---
+        window.onload = function () {
+            updateEnvironment();
+            renderUI();
+            renderHomeDashboard();
+            logSerial('Solar thermal browser simulation initialized.', 'INFO');
+            logSerial('Enter desired bath temperature on keypad (25°C - 50°C) and press SET / START BATH.', 'READY');
+
+            // Preserve the original 10Hz physics loop. Monitor clients only render cloud snapshots.
+            setInterval(() => {
+                if (syncRole !== 'monitor') simulationStep(0.1);
+            }, 100);
+
+            // Cloud traffic is deliberately slower than the physics loop.
+            setInterval(() => { if (syncRole === 'master') publishCloudSnapshot(); }, 5000);
+            setInterval(pollCloudState, 2000);
+            pollCloudState();
+        };
+    </script>
+</body>
+</html>
